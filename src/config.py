@@ -5,6 +5,7 @@ from pathlib import Path
 # Rutas principales del proyecto
 PROJECT_ROOT: Path = Path(__file__).resolve().parent.parent
 DEFAULT_DATA_DIR: Path = PROJECT_ROOT / "Paquete_Candidatos" / "datos"
+SQL_DIR: Path = PROJECT_ROOT / "sql"
 DOCS_DIR: Path = PROJECT_ROOT / "docs"
 OUTPUTS_DIR: Path = PROJECT_ROOT / "outputs"
 
@@ -83,6 +84,14 @@ LEAKAGE_COLUMNS: dict[str, tuple[str, ...]] = {
     "movimientos_contables": ("fecha_extraccion",),
     "facturas": ("fecha_carga_sistema",),
 }
+
+# Columnas estrictamente prohibidas en la tabla analítica (fuga temporal)
+FORBIDDEN_ABT_COLUMNS: tuple[str, ...] = (
+    "estado_gestion",
+    "fecha_cierre_incidencia",
+    "fecha_extraccion",
+    "fecha_carga_sistema",
+)
 
 # Tolerancia numérica en moneda para validaciones de reconciliación (centavos)
 RECONCILIATION_TOLERANCE: float = 0.05

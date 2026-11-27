@@ -1,0 +1,79 @@
+{
+  "metadata": {
+    "data_dir": "C:\\Users\\santy\\OneDrive\\Escritorio\\Prueba_técnica_SGP\\Paquete_Candidatos\\datos",
+    "abt_parquet_path": "C:\\Users\\santy\\OneDrive\\Escritorio\\Prueba_técnica_SGP\\outputs\\abt_ordenes.parquet",
+    "facturas_sin_orden_path": "C:\\Users\\santy\\OneDrive\\Escritorio\\Prueba_técnica_SGP\\outputs\\facturas_sin_orden.csv",
+    "input_total_rows": 1320698,
+    "elapsed_seconds": 5.453,
+    "process_rss_mb": 58.88
+  },
+  "reconciliation": {
+    "all_passed": true,
+    "checks": [
+      {
+        "name": "order_grain_unique",
+        "expected": 150000,
+        "actual": 150000,
+        "diff": 0.0,
+        "passed": true
+      },
+      {
+        "name": "cohort_and_target_integrity",
+        "expected": 150000,
+        "actual": 150000,
+        "diff": 0.0,
+        "passed": true
+      },
+      {
+        "name": "valor_pedido_reconciliation",
+        "expected": 79377684968083.44,
+        "actual": 79377684968083.44,
+        "diff": 0.0,
+        "passed": true
+      },
+      {
+        "name": "cantidad_pedida_reconciliation",
+        "expected": 9784193.0,
+        "actual": 9784193.0,
+        "diff": 0.0,
+        "passed": true
+      },
+      {
+        "name": "cantidad_recibida_reconciliation",
+        "expected": 7639879.0,
+        "actual": 7639879.0,
+        "diff": 0.0,
+        "passed": true
+      },
+      {
+        "name": "facturacion_reconciliation",
+        "expected": 14303237672637.7,
+        "actual": 14303237672637.7,
+        "diff": 0.0,
+        "passed": true
+      },
+      {
+        "name": "movimientos_reconciliation",
+        "expected": 13665104088409.16,
+        "actual": 13665104088409.16,
+        "diff": 0.0,
+        "passed": true
+      },
+      {
+        "name": "anti_leakage_schema",
+        "expected": [],
+        "actual": [],
+        "diff": null,
+        "passed": true
+      }
+    ],
+    "summary": {
+      "abt_rows": 150000,
+      "abt_columns": 84,
+      "cohorte_historico_ene_sep": 122816,
+      "cohorte_cierre_oct_nov": 27184,
+      "facturas_en_ordenes": 73800,
+      "facturas_sin_orden": 1200
+    }
+  }
+}
