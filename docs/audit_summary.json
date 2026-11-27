@@ -1,0 +1,1423 @@
+{
+  "metadata": {
+    "data_dir": "C:\\Users\\santy\\OneDrive\\Escritorio\\Prueba_técnica_SGP\\Paquete_Candidatos\\datos",
+    "total_rows": 1320698,
+    "table_count": 10,
+    "elapsed_seconds": 18.287,
+    "process_rss_mb": 57.07
+  },
+  "row_counts": {
+    "catalogo_cuentas": 10,
+    "detalle_facturas": 130862,
+    "facturas": 75000,
+    "incidencias_historicas": 123316,
+    "movimientos_contables": 83810,
+    "ordenes_compra": 150000,
+    "posiciones_orden": 383775,
+    "proveedores": 8001,
+    "recepciones": 365424,
+    "usuarios_areas": 500
+  },
+  "nulls_and_distincts": {
+    "catalogo_cuentas": [
+      {
+        "column": "cuenta_contable",
+        "null_or_blank_count": 0,
+        "null_or_blank_pct": 0.0,
+        "distinct_raw": 10,
+        "distinct_norm": 10,
+        "normalization_diff": false,
+        "min_raw": "140100",
+        "max_raw": "520100"
+      },
+      {
+        "column": "nombre_cuenta",
+        "null_or_blank_count": 0,
+        "null_or_blank_pct": 0.0,
+        "distinct_raw": 10,
+        "distinct_norm": 10,
+        "normalization_diff": false,
+        "min_raw": "Anticipos",
+        "max_raw": "Viajes"
+      },
+      {
+        "column": "tipo_cuenta",
+        "null_or_blank_count": 0,
+        "null_or_blank_pct": 0.0,
+        "distinct_raw": 3,
+        "distinct_norm": 3,
+        "normalization_diff": false,
+        "min_raw": "ACTIVO",
+        "max_raw": "PASIVO"
+      },
+      {
+        "column": "naturaleza",
+        "null_or_blank_count": 0,
+        "null_or_blank_pct": 0.0,
+        "distinct_raw": 3,
+        "distinct_norm": 3,
+        "normalization_diff": false,
+        "min_raw": "BIEN",
+        "max_raw": "SERVICIO"
+      },
+      {
+        "column": "admite_recepcion",
+        "null_or_blank_count": 0,
+        "null_or_blank_pct": 0.0,
+        "distinct_raw": 2,
+        "distinct_norm": 2,
+        "normalization_diff": false,
+        "min_raw": "0",
+        "max_raw": "1"
+      }
+    ],
+    "detalle_facturas": [
+      {
+        "column": "id_factura",
+        "null_or_blank_count": 0,
+        "null_or_blank_pct": 0.0,
+        "distinct_raw": 75000,
+        "distinct_norm": 75000,
+        "normalization_diff": false,
+        "min_raw": "F000000001",
+        "max_raw": "F000075000"
+      },
+      {
+        "column": "id_orden",
+        "null_or_blank_count": 2094,
+        "null_or_blank_pct": 1.6002,
+        "distinct_raw": 57402,
+        "distinct_norm": 57402,
+        "normalization_diff": false,
+        "min_raw": "OC00000003",
+        "max_raw": "OC00150000"
+      },
+      {
+        "column": "posicion",
+        "null_or_blank_count": 2094,
+        "null_or_blank_pct": 1.6002,
+        "distinct_raw": 4,
+        "distinct_norm": 4,
+        "normalization_diff": false,
+        "min_raw": "10.0",
+        "max_raw": "40.0"
+      },
+      {
+        "column": "valor_linea",
+        "null_or_blank_count": 0,
+        "null_or_blank_pct": 0.0,
+        "distinct_raw": 108434,
+        "distinct_norm": 108434,
+        "normalization_diff": false,
+        "min_raw": "100000952.96",
+        "max_raw": "9999890.27"
+      },
+      {
+        "column": "cantidad_facturada",
+        "null_or_blank_count": 0,
+        "null_or_blank_pct": 0.0,
+        "distinct_raw": 294,
+        "distinct_norm": 294,
+        "normalization_diff": false,
+        "min_raw": "0.17",
+        "max_raw": "9.9"
+      }
+    ],
+    "facturas": [
+      {
+        "column": "id_factura",
+        "null_or_blank_count": 0,
+        "null_or_blank_pct": 0.0,
+        "distinct_raw": 75000,
+        "distinct_norm": 75000,
+        "normalization_diff": false,
+        "min_raw": "F000000001",
+        "max_raw": "F000075000"
+      },
+      {
+        "column": "id_proveedor",
+        "null_or_blank_count": 0,
+        "null_or_blank_pct": 0.0,
+        "distinct_raw": 7995,
+        "distinct_norm": 7995,
+        "normalization_diff": false,
+        "min_raw": "P0000001",
+        "max_raw": "P9999999"
+      },
+      {
+        "column": "fecha_documento",
+        "null_or_blank_count": 0,
+        "null_or_blank_pct": 0.0,
+        "distinct_raw": 435,
+        "distinct_norm": 435,
+        "normalization_diff": false,
+        "min_raw": "2026-01-09",
+        "max_raw": "2027-03-19"
+      },
+      {
+        "column": "fecha_registro",
+        "null_or_blank_count": 0,
+        "null_or_blank_pct": 0.0,
+        "distinct_raw": 450,
+        "distinct_norm": 450,
+        "normalization_diff": false,
+        "min_raw": "2026-01-11",
+        "max_raw": "2027-04-07"
+      },
+      {
+        "column": "moneda",
+        "null_or_blank_count": 0,
+        "null_or_blank_pct": 0.0,
+        "distinct_raw": 3,
+        "distinct_norm": 3,
+        "normalization_diff": false,
+        "min_raw": "COP",
+        "max_raw": "USD"
+      },
+      {
+        "column": "valor_factura",
+        "null_or_blank_count": 0,
+        "null_or_blank_pct": 0.0,
+        "distinct_raw": 72699,
+        "distinct_norm": 72699,
+        "normalization_diff": false,
+        "min_raw": "100002781.92",
+        "max_raw": "999978176.03"
+      },
+      {
+        "column": "estado_factura",
+        "null_or_blank_count": 0,
+        "null_or_blank_pct": 0.0,
+        "distinct_raw": 3,
+        "distinct_norm": 3,
+        "normalization_diff": false,
+        "min_raw": "ANULADA",
+        "max_raw": "REGISTRADA"
+      },
+      {
+        "column": "fecha_carga_sistema",
+        "null_or_blank_count": 0,
+        "null_or_blank_pct": 0.0,
+        "distinct_raw": 455,
+        "distinct_norm": 455,
+        "normalization_diff": false,
+        "min_raw": "2026-01-10",
+        "max_raw": "2027-04-12"
+      }
+    ],
+    "incidencias_historicas": [
+      {
+        "column": "id_orden",
+        "null_or_blank_count": 0,
+        "null_or_blank_pct": 0.0,
+        "distinct_raw": 122816,
+        "distinct_norm": 122816,
+        "normalization_diff": false,
+        "min_raw": "OC00000001",
+        "max_raw": "OC00150000"
+      },
+      {
+        "column": "tuvo_incidencia",
+        "null_or_blank_count": 1,
+        "null_or_blank_pct": 0.0008,
+        "distinct_raw": 2,
+        "distinct_norm": 2,
+        "normalization_diff": false,
+        "min_raw": "0.0",
+        "max_raw": "1.0"
+      },
+      {
+        "column": "tipo_incidencia",
+        "null_or_blank_count": 0,
+        "null_or_blank_pct": 0.0,
+        "distinct_raw": 4,
+        "distinct_norm": 4,
+        "normalization_diff": false,
+        "min_raw": "RECEPCION_INCOMPLETA",
+        "max_raw": "SOBREFACTURACION"
+      },
+      {
+        "column": "severidad",
+        "null_or_blank_count": 0,
+        "null_or_blank_pct": 0.0,
+        "distinct_raw": 3,
+        "distinct_norm": 3,
+        "normalization_diff": false,
+        "min_raw": "ALTA",
+        "max_raw": "MEDIA"
+      },
+      {
+        "column": "estado_gestion",
+        "null_or_blank_count": 0,
+        "null_or_blank_pct": 0.0,
+        "distinct_raw": 2,
+        "distinct_norm": 2,
+        "normalization_diff": false,
+        "min_raw": "CERRADA",
+        "max_raw": "NO_APLICA"
+      },
+      {
+        "column": "fecha_cierre_incidencia",
+        "null_or_blank_count": 101642,
+        "null_or_blank_pct": 82.424,
+        "distinct_raw": 380,
+        "distinct_norm": 380,
+        "normalization_diff": false,
+        "min_raw": "2026-02-01",
+        "max_raw": "2027-02-15"
+      }
+    ],
+    "movimientos_contables": [
+      {
+        "column": "id_movimiento",
+        "null_or_blank_count": 0,
+        "null_or_blank_pct": 0.0,
+        "distinct_raw": 83810,
+        "distinct_norm": 83810,
+        "normalization_diff": false,
+        "min_raw": "M0000000001",
+        "max_raw": "M0000083810"
+      },
+      {
+        "column": "documento_contable",
+        "null_or_blank_count": 0,
+        "null_or_blank_pct": 0.0,
+        "distinct_raw": 83810,
+        "distinct_norm": 83810,
+        "normalization_diff": false,
+        "min_raw": "DOC0000000001",
+        "max_raw": "REV0000083779"
+      },
+      {
+        "column": "id_factura",
+        "null_or_blank_count": 0,
+        "null_or_blank_pct": 0.0,
+        "distinct_raw": 75000,
+        "distinct_norm": 75000,
+        "normalization_diff": false,
+        "min_raw": "F000000001",
+        "max_raw": "F000075000"
+      },
+      {
+        "column": "fecha_contabilizacion",
+        "null_or_blank_count": 0,
+        "null_or_blank_pct": 0.0,
+        "distinct_raw": 463,
+        "distinct_norm": 463,
+        "normalization_diff": false,
+        "min_raw": "2026-01-11",
+        "max_raw": "2027-05-04"
+      },
+      {
+        "column": "cuenta_contable",
+        "null_or_blank_count": 0,
+        "null_or_blank_pct": 0.0,
+        "distinct_raw": 1,
+        "distinct_norm": 1,
+        "normalization_diff": false,
+        "min_raw": "240800",
+        "max_raw": "240800"
+      },
+      {
+        "column": "importe",
+        "null_or_blank_count": 0,
+        "null_or_blank_pct": 0.0,
+        "distinct_raw": 78791,
+        "distinct_norm": 78791,
+        "normalization_diff": false,
+        "min_raw": "-100014.75",
+        "max_raw": "999978176.03"
+      },
+      {
+        "column": "tipo_movimiento",
+        "null_or_blank_count": 0,
+        "null_or_blank_pct": 0.0,
+        "distinct_raw": 3,
+        "distinct_norm": 3,
+        "normalization_diff": false,
+        "min_raw": "RECONTABILIZACION",
+        "max_raw": "REVERSO"
+      },
+      {
+        "column": "referencia_movimiento",
+        "null_or_blank_count": 75000,
+        "null_or_blank_pct": 89.4881,
+        "distinct_raw": 8810,
+        "distinct_norm": 8810,
+        "normalization_diff": false,
+        "min_raw": "M0000000015",
+        "max_raw": "M0000083779"
+      },
+      {
+        "column": "fecha_extraccion",
+        "null_or_blank_count": 0,
+        "null_or_blank_pct": 0.0,
+        "distinct_raw": 457,
+        "distinct_norm": 457,
+        "normalization_diff": false,
+        "min_raw": "2026-01-24",
+        "max_raw": "2027-05-14"
+      }
+    ],
+    "ordenes_compra": [
+      {
+        "column": "id_orden",
+        "null_or_blank_count": 0,
+        "null_or_blank_pct": 0.0,
+        "distinct_raw": 150000,
+        "distinct_norm": 150000,
+        "normalization_diff": false,
+        "min_raw": " OC00000445",
+        "max_raw": "OC00150000"
+      },
+      {
+        "column": "fecha_orden",
+        "null_or_blank_count": 0,
+        "null_or_blank_pct": 0.0,
+        "distinct_raw": 335,
+        "distinct_norm": 335,
+        "normalization_diff": false,
+        "min_raw": "2026-01-01",
+        "max_raw": "2026-13-05"
+      },
+      {
+        "column": "id_proveedor",
+        "null_or_blank_count": 0,
+        "null_or_blank_pct": 0.0,
+        "distinct_raw": 8001,
+        "distinct_norm": 8001,
+        "normalization_diff": false,
+        "min_raw": "P0000001",
+        "max_raw": "P9999999"
+      },
+      {
+        "column": "id_usuario_solicitante",
+        "null_or_blank_count": 0,
+        "null_or_blank_pct": 0.0,
+        "distinct_raw": 500,
+        "distinct_norm": 500,
+        "normalization_diff": false,
+        "min_raw": "U00001",
+        "max_raw": "U00500"
+      },
+      {
+        "column": "moneda",
+        "null_or_blank_count": 0,
+        "null_or_blank_pct": 0.0,
+        "distinct_raw": 3,
+        "distinct_norm": 3,
+        "normalization_diff": false,
+        "min_raw": "COP",
+        "max_raw": "USD"
+      },
+      {
+        "column": "estado_orden",
+        "null_or_blank_count": 0,
+        "null_or_blank_pct": 0.0,
+        "distinct_raw": 3,
+        "distinct_norm": 3,
+        "normalization_diff": false,
+        "min_raw": "ABIERTA",
+        "max_raw": "CERRADA"
+      },
+      {
+        "column": "sociedad",
+        "null_or_blank_count": 0,
+        "null_or_blank_pct": 0.0,
+        "distinct_raw": 3,
+        "distinct_norm": 3,
+        "normalization_diff": false,
+        "min_raw": "1000",
+        "max_raw": "1200"
+      }
+    ],
+    "posiciones_orden": [
+      {
+        "column": "id_orden",
+        "null_or_blank_count": 0,
+        "null_or_blank_pct": 0.0,
+        "distinct_raw": 150000,
+        "distinct_norm": 150000,
+        "normalization_diff": false,
+        "min_raw": "OC00000001",
+        "max_raw": "OC00150000"
+      },
+      {
+        "column": "posicion",
+        "null_or_blank_count": 0,
+        "null_or_blank_pct": 0.0,
+        "distinct_raw": 4,
+        "distinct_norm": 4,
+        "normalization_diff": false,
+        "min_raw": "10",
+        "max_raw": "40"
+      },
+      {
+        "column": "cuenta_contable",
+        "null_or_blank_count": 0,
+        "null_or_blank_pct": 0.0,
+        "distinct_raw": 10,
+        "distinct_norm": 10,
+        "normalization_diff": false,
+        "min_raw": "140100",
+        "max_raw": "520100"
+      },
+      {
+        "column": "cantidad_pedida",
+        "null_or_blank_count": 0,
+        "null_or_blank_pct": 0.0,
+        "distinct_raw": 50,
+        "distinct_norm": 50,
+        "normalization_diff": false,
+        "min_raw": "1",
+        "max_raw": "9"
+      },
+      {
+        "column": "valor_unitario",
+        "null_or_blank_count": 0,
+        "null_or_blank_pct": 0.0,
+        "distinct_raw": 381972,
+        "distinct_norm": 381972,
+        "normalization_diff": false,
+        "min_raw": "100.09",
+        "max_raw": "9999980.64"
+      },
+      {
+        "column": "valor_posicion",
+        "null_or_blank_count": 0,
+        "null_or_blank_pct": 0.0,
+        "distinct_raw": 383368,
+        "distinct_norm": 383368,
+        "normalization_diff": false,
+        "min_raw": "1000.92",
+        "max_raw": "99999886.14"
+      },
+      {
+        "column": "centro_costo",
+        "null_or_blank_count": 0,
+        "null_or_blank_pct": 0.0,
+        "distinct_raw": 80,
+        "distinct_norm": 80,
+        "normalization_diff": false,
+        "min_raw": "CC001",
+        "max_raw": "CC080"
+      },
+      {
+        "column": "fecha_entrega_prevista",
+        "null_or_blank_count": 0,
+        "null_or_blank_pct": 0.0,
+        "distinct_raw": 398,
+        "distinct_norm": 398,
+        "normalization_diff": false,
+        "min_raw": "2026-01-06",
+        "max_raw": "2027-02-07"
+      }
+    ],
+    "proveedores": [
+      {
+        "column": "id_proveedor",
+        "null_or_blank_count": 0,
+        "null_or_blank_pct": 0.0,
+        "distinct_raw": 8000,
+        "distinct_norm": 8000,
+        "normalization_diff": false,
+        "min_raw": "P0000001",
+        "max_raw": "P0008000"
+      },
+      {
+        "column": "nombre_proveedor",
+        "null_or_blank_count": 0,
+        "null_or_blank_pct": 0.0,
+        "distinct_raw": 7999,
+        "distinct_norm": 7999,
+        "normalization_diff": false,
+        "min_raw": "Proveedor 00001 SAS",
+        "max_raw": "Proveedor 08000 SAS"
+      },
+      {
+        "column": "pais",
+        "null_or_blank_count": 1,
+        "null_or_blank_pct": 0.0125,
+        "distinct_raw": 4,
+        "distinct_norm": 4,
+        "normalization_diff": false,
+        "min_raw": "CO",
+        "max_raw": "US"
+      },
+      {
+        "column": "segmento",
+        "null_or_blank_count": 0,
+        "null_or_blank_pct": 0.0,
+        "distinct_raw": 4,
+        "distinct_norm": 4,
+        "normalization_diff": false,
+        "min_raw": "CORPORATIVO",
+        "max_raw": "PYME"
+      },
+      {
+        "column": "fecha_alta",
+        "null_or_blank_count": 0,
+        "null_or_blank_pct": 0.0,
+        "distinct_raw": 2929,
+        "distinct_norm": 2929,
+        "normalization_diff": false,
+        "min_raw": "2018-01-01",
+        "max_raw": "2026-10-04"
+      },
+      {
+        "column": "estado",
+        "null_or_blank_count": 0,
+        "null_or_blank_pct": 0.0,
+        "distinct_raw": 2,
+        "distinct_norm": 2,
+        "normalization_diff": false,
+        "min_raw": "ACTIVO",
+        "max_raw": "BLOQUEADO"
+      },
+      {
+        "column": "riesgo_maestro",
+        "null_or_blank_count": 0,
+        "null_or_blank_pct": 0.0,
+        "distinct_raw": 3,
+        "distinct_norm": 3,
+        "normalization_diff": false,
+        "min_raw": "ALTO",
+        "max_raw": "MEDIO"
+      }
+    ],
+    "recepciones": [
+      {
+        "column": "id_recepcion",
+        "null_or_blank_count": 0,
+        "null_or_blank_pct": 0.0,
+        "distinct_raw": 365124,
+        "distinct_norm": 365124,
+        "normalization_diff": false,
+        "min_raw": "R000000001",
+        "max_raw": "R000365124"
+      },
+      {
+        "column": "id_orden",
+        "null_or_blank_count": 0,
+        "null_or_blank_pct": 0.0,
+        "distinct_raw": 141698,
+        "distinct_norm": 141698,
+        "normalization_diff": false,
+        "min_raw": "OC00000001",
+        "max_raw": "OC00150000"
+      },
+      {
+        "column": "posicion",
+        "null_or_blank_count": 0,
+        "null_or_blank_pct": 0.0,
+        "distinct_raw": 4,
+        "distinct_norm": 4,
+        "normalization_diff": false,
+        "min_raw": "10",
+        "max_raw": "40"
+      },
+      {
+        "column": "fecha_recepcion",
+        "null_or_blank_count": 0,
+        "null_or_blank_pct": 0.0,
+        "distinct_raw": 425,
+        "distinct_norm": 425,
+        "normalization_diff": false,
+        "min_raw": "2026-01-04",
+        "max_raw": "2027-03-04"
+      },
+      {
+        "column": "cantidad_recibida",
+        "null_or_blank_count": 0,
+        "null_or_blank_pct": 0.0,
+        "distinct_raw": 3671,
+        "distinct_norm": 3671,
+        "normalization_diff": false,
+        "min_raw": "-2.0",
+        "max_raw": "9.99"
+      },
+      {
+        "column": "usuario_recepcion",
+        "null_or_blank_count": 0,
+        "null_or_blank_pct": 0.0,
+        "distinct_raw": 500,
+        "distinct_norm": 500,
+        "normalization_diff": false,
+        "min_raw": "U00001",
+        "max_raw": "U00500"
+      },
+      {
+        "column": "estado_recepcion",
+        "null_or_blank_count": 0,
+        "null_or_blank_pct": 0.0,
+        "distinct_raw": 1,
+        "distinct_norm": 1,
+        "normalization_diff": false,
+        "min_raw": "REGISTRADA",
+        "max_raw": "REGISTRADA"
+      }
+    ],
+    "usuarios_areas": [
+      {
+        "column": "id_usuario",
+        "null_or_blank_count": 0,
+        "null_or_blank_pct": 0.0,
+        "distinct_raw": 500,
+        "distinct_norm": 500,
+        "normalization_diff": false,
+        "min_raw": "U00001",
+        "max_raw": "U00500"
+      },
+      {
+        "column": "area_id",
+        "null_or_blank_count": 0,
+        "null_or_blank_pct": 0.0,
+        "distinct_raw": 8,
+        "distinct_norm": 8,
+        "normalization_diff": false,
+        "min_raw": "A001",
+        "max_raw": "A008"
+      },
+      {
+        "column": "area_nombre",
+        "null_or_blank_count": 0,
+        "null_or_blank_pct": 0.0,
+        "distinct_raw": 8,
+        "distinct_norm": 8,
+        "normalization_diff": false,
+        "min_raw": "Canales",
+        "max_raw": "Tecnologia"
+      },
+      {
+        "column": "nivel_experiencia",
+        "null_or_blank_count": 0,
+        "null_or_blank_pct": 0.0,
+        "distinct_raw": 3,
+        "distinct_norm": 3,
+        "normalization_diff": false,
+        "min_raw": "EXPERTO",
+        "max_raw": "NUEVO"
+      },
+      {
+        "column": "activo",
+        "null_or_blank_count": 0,
+        "null_or_blank_pct": 0.0,
+        "distinct_raw": 2,
+        "distinct_norm": 2,
+        "normalization_diff": false,
+        "min_raw": "0",
+        "max_raw": "1"
+      }
+    ]
+  },
+  "duplicates": {
+    "catalogo_cuentas": {
+      "declared_pk": [
+        "cuenta_contable"
+      ],
+      "total_rows": 10,
+      "distinct_pks": 10,
+      "duplicate_pk_keys": 0,
+      "rows_in_duplicate_pks": 0,
+      "distinct_full_rows_in_dups": 0,
+      "exact_full_row_duplicates": 0,
+      "has_conflicting_pk_duplicates": false
+    },
+    "detalle_facturas": {
+      "declared_pk": [],
+      "total_rows": 130862,
+      "distinct_full_rows": 112619,
+      "exact_full_row_duplicates": 18243,
+      "note": "Sin PK declarada; sus filas idénticas pueden corresponder a líneas fraccionadas válidas y se validan por reconciliación contra facturas."
+    },
+    "facturas": {
+      "declared_pk": [
+        "id_factura"
+      ],
+      "total_rows": 75000,
+      "distinct_pks": 75000,
+      "duplicate_pk_keys": 0,
+      "rows_in_duplicate_pks": 0,
+      "distinct_full_rows_in_dups": 0,
+      "exact_full_row_duplicates": 0,
+      "has_conflicting_pk_duplicates": false
+    },
+    "incidencias_historicas": {
+      "declared_pk": [
+        "id_orden"
+      ],
+      "total_rows": 123316,
+      "distinct_pks": 122816,
+      "duplicate_pk_keys": 500,
+      "rows_in_duplicate_pks": 1000,
+      "distinct_full_rows_in_dups": 500,
+      "exact_full_row_duplicates": 500,
+      "has_conflicting_pk_duplicates": false
+    },
+    "movimientos_contables": {
+      "declared_pk": [
+        "id_movimiento"
+      ],
+      "total_rows": 83810,
+      "distinct_pks": 83810,
+      "duplicate_pk_keys": 0,
+      "rows_in_duplicate_pks": 0,
+      "distinct_full_rows_in_dups": 0,
+      "exact_full_row_duplicates": 0,
+      "has_conflicting_pk_duplicates": false
+    },
+    "ordenes_compra": {
+      "declared_pk": [
+        "id_orden"
+      ],
+      "total_rows": 150000,
+      "distinct_pks": 150000,
+      "duplicate_pk_keys": 0,
+      "rows_in_duplicate_pks": 0,
+      "distinct_full_rows_in_dups": 0,
+      "exact_full_row_duplicates": 0,
+      "has_conflicting_pk_duplicates": false
+    },
+    "posiciones_orden": {
+      "declared_pk": [
+        "id_orden",
+        "posicion"
+      ],
+      "total_rows": 383775,
+      "distinct_pks": 383525,
+      "duplicate_pk_keys": 250,
+      "rows_in_duplicate_pks": 500,
+      "distinct_full_rows_in_dups": 250,
+      "exact_full_row_duplicates": 250,
+      "has_conflicting_pk_duplicates": false
+    },
+    "proveedores": {
+      "declared_pk": [
+        "id_proveedor"
+      ],
+      "total_rows": 8001,
+      "distinct_pks": 8000,
+      "duplicate_pk_keys": 1,
+      "rows_in_duplicate_pks": 2,
+      "distinct_full_rows_in_dups": 1,
+      "exact_full_row_duplicates": 1,
+      "has_conflicting_pk_duplicates": false
+    },
+    "recepciones": {
+      "declared_pk": [
+        "id_recepcion"
+      ],
+      "total_rows": 365424,
+      "distinct_pks": 365124,
+      "duplicate_pk_keys": 300,
+      "rows_in_duplicate_pks": 600,
+      "distinct_full_rows_in_dups": 300,
+      "exact_full_row_duplicates": 300,
+      "has_conflicting_pk_duplicates": false
+    },
+    "usuarios_areas": {
+      "declared_pk": [
+        "id_usuario"
+      ],
+      "total_rows": 500,
+      "distinct_pks": 500,
+      "duplicate_pk_keys": 0,
+      "rows_in_duplicate_pks": 0,
+      "distinct_full_rows_in_dups": 0,
+      "exact_full_row_duplicates": 0,
+      "has_conflicting_pk_duplicates": false
+    },
+    "detalle_facturas_repeated_triples": {
+      "repeated_triples": 25019,
+      "rows_in_repeated_triples": 53556,
+      "distinct_rows_in_repeated_triples": 35320
+    }
+  },
+  "keys_dates_and_values": {
+    "id_orden_formats": {
+      "ordenes_compra": {
+        "total_rows": 150000,
+        "null_or_blank": 0,
+        "whitespace_anomalies": 1,
+        "case_or_whitespace_anomalies": 1,
+        "non_oc8_pattern": 0,
+        "samples": [
+          " OC00000445"
+        ]
+      },
+      "posiciones_orden": {
+        "total_rows": 383775,
+        "null_or_blank": 0,
+        "whitespace_anomalies": 0,
+        "case_or_whitespace_anomalies": 0,
+        "non_oc8_pattern": 0,
+        "samples": []
+      },
+      "recepciones": {
+        "total_rows": 365424,
+        "null_or_blank": 0,
+        "whitespace_anomalies": 0,
+        "case_or_whitespace_anomalies": 0,
+        "non_oc8_pattern": 0,
+        "samples": []
+      },
+      "detalle_facturas": {
+        "total_rows": 130862,
+        "null_or_blank": 2094,
+        "whitespace_anomalies": 0,
+        "case_or_whitespace_anomalies": 0,
+        "non_oc8_pattern": 0,
+        "samples": []
+      },
+      "incidencias_historicas": {
+        "total_rows": 123316,
+        "null_or_blank": 0,
+        "whitespace_anomalies": 0,
+        "case_or_whitespace_anomalies": 0,
+        "non_oc8_pattern": 0,
+        "samples": []
+      }
+    },
+    "dates": {
+      "ordenes_compra.fecha_orden": {
+        "invalid_count": 1,
+        "min_valid_date": "2026-01-01",
+        "max_valid_date": "2026-11-30",
+        "invalid_samples": [
+          {
+            "value": "2026-13-05",
+            "count": 1
+          }
+        ]
+      },
+      "posiciones_orden.fecha_entrega_prevista": {
+        "invalid_count": 0,
+        "min_valid_date": "2026-01-06",
+        "max_valid_date": "2027-02-07",
+        "invalid_samples": []
+      },
+      "recepciones.fecha_recepcion": {
+        "invalid_count": 0,
+        "min_valid_date": "2026-01-04",
+        "max_valid_date": "2027-03-04",
+        "invalid_samples": []
+      },
+      "facturas.fecha_documento": {
+        "invalid_count": 0,
+        "min_valid_date": "2026-01-09",
+        "max_valid_date": "2027-03-19",
+        "invalid_samples": []
+      },
+      "facturas.fecha_registro": {
+        "invalid_count": 0,
+        "min_valid_date": "2026-01-11",
+        "max_valid_date": "2027-04-07",
+        "invalid_samples": []
+      },
+      "facturas.fecha_carga_sistema": {
+        "invalid_count": 0,
+        "min_valid_date": "2026-01-10",
+        "max_valid_date": "2027-04-12",
+        "invalid_samples": []
+      },
+      "movimientos_contables.fecha_contabilizacion": {
+        "invalid_count": 0,
+        "min_valid_date": "2026-01-11",
+        "max_valid_date": "2027-05-04",
+        "invalid_samples": []
+      },
+      "movimientos_contables.fecha_extraccion": {
+        "invalid_count": 0,
+        "min_valid_date": "2026-01-24",
+        "max_valid_date": "2027-05-14",
+        "invalid_samples": []
+      },
+      "incidencias_historicas.fecha_cierre_incidencia": {
+        "invalid_count": 0,
+        "min_valid_date": "2026-02-01",
+        "max_valid_date": "2027-02-15",
+        "invalid_samples": []
+      },
+      "proveedores.fecha_alta": {
+        "invalid_count": 0,
+        "min_valid_date": "2018-01-01",
+        "max_valid_date": "2026-10-04",
+        "invalid_samples": []
+      }
+    },
+    "numerics": {
+      "posiciones_orden.cantidad_pedida": {
+        "non_numeric": 0,
+        "negative_count": 0,
+        "zero_count": 0,
+        "min_value": 1.0,
+        "max_value": 50.0
+      },
+      "posiciones_orden.valor_unitario": {
+        "non_numeric": 0,
+        "negative_count": 0,
+        "zero_count": 0,
+        "min_value": 24.06,
+        "max_value": 602556660.52
+      },
+      "posiciones_orden.valor_posicion": {
+        "non_numeric": 0,
+        "negative_count": 0,
+        "zero_count": 0,
+        "min_value": 56.5,
+        "max_value": 22046391289.92
+      },
+      "recepciones.cantidad_recibida": {
+        "non_numeric": 0,
+        "negative_count": 1,
+        "zero_count": 0,
+        "min_value": -2.0,
+        "max_value": 50.0
+      },
+      "facturas.valor_factura": {
+        "non_numeric": 0,
+        "negative_count": 0,
+        "zero_count": 0,
+        "min_value": 63.64,
+        "max_value": 8592752232.8
+      },
+      "detalle_facturas.valor_linea": {
+        "non_numeric": 0,
+        "negative_count": 0,
+        "zero_count": 0,
+        "min_value": 22.39,
+        "max_value": 6395110448.25
+      },
+      "detalle_facturas.cantidad_facturada": {
+        "non_numeric": 0,
+        "negative_count": 0,
+        "zero_count": 0,
+        "min_value": 0.17,
+        "max_value": 55.0
+      },
+      "movimientos_contables.importe": {
+        "non_numeric": 0,
+        "negative_count": 6101,
+        "zero_count": 0,
+        "min_value": -5360919142.6,
+        "max_value": 8592752232.8
+      }
+    },
+    "orphan_foreign_keys": {
+      "ordenes_missing_proveedor": [
+        {
+          "id_proveedor": "P9999999",
+          "count": 40
+        }
+      ],
+      "facturas_missing_proveedor": [
+        {
+          "id_proveedor": "P9999999",
+          "count": 23
+        }
+      ],
+      "ordenes_missing_usuario": 0,
+      "recepciones_missing_posicion": 0,
+      "detalle_facturas_missing_posicion": 0,
+      "detalle_facturas_missing_orden_raw": 3,
+      "detalle_facturas_missing_orden_normalized": 0,
+      "posiciones_missing_cuenta_contable": 0
+    }
+  },
+  "reconciliations_and_cardinality": {
+    "posiciones_math": {
+      "raw_rows": 383775,
+      "mismatches_gt_tolerance": 0,
+      "max_abs_diff": 4e-06,
+      "raw_sum_valor_posicion": 79426244220709.23,
+      "dedup_pk_rows": 383525,
+      "dedup_sum_valor_posicion": 79377684968083.31
+    },
+    "facturas_vs_detalle": {
+      "total_facturas": 75000,
+      "mismatch_gt_tolerance": 0,
+      "max_abs_diff": 1e-06,
+      "facturas_sin_id_orden": 1200,
+      "lineas_sin_id_orden": 2094,
+      "total_valor_factura": 14303237672637.87,
+      "total_valor_lineas": 14303237672637.87
+    },
+    "invoice_order_cardinality": {
+      "orders_per_invoice": {
+        "0": 1200,
+        "1": 73800
+      },
+      "invoices_per_order_buckets": {
+        "1": 43656,
+        "2": 11417,
+        "3": 2047,
+        "4": 243,
+        "5+": 39
+      },
+      "linked_invoice_order_pairs": 73800,
+      "currency_mismatches": 0,
+      "provider_mismatches": 0
+    },
+    "movimientos_vs_facturas": [
+      {
+        "estado_factura": "PAGADA",
+        "n_registro": 1,
+        "n_reverso": 0,
+        "n_recontabilizacion": 0,
+        "n_facturas": 50604,
+        "net_eq_valor_factura": 50604,
+        "net_eq_zero": 0
+      },
+      {
+        "estado_factura": "REGISTRADA",
+        "n_registro": 1,
+        "n_reverso": 0,
+        "n_recontabilizacion": 0,
+        "n_facturas": 18295,
+        "net_eq_valor_factura": 18295,
+        "net_eq_zero": 0
+      },
+      {
+        "estado_factura": "ANULADA",
+        "n_registro": 1,
+        "n_reverso": 1,
+        "n_recontabilizacion": 0,
+        "n_facturas": 2017,
+        "net_eq_valor_factura": 0,
+        "net_eq_zero": 2017
+      },
+      {
+        "estado_factura": "ANULADA",
+        "n_registro": 1,
+        "n_reverso": 1,
+        "n_recontabilizacion": 1,
+        "n_facturas": 1647,
+        "net_eq_valor_factura": 1647,
+        "net_eq_zero": 0
+      },
+      {
+        "estado_factura": "PAGADA",
+        "n_registro": 1,
+        "n_reverso": 1,
+        "n_recontabilizacion": 0,
+        "n_facturas": 1020,
+        "net_eq_valor_factura": 0,
+        "net_eq_zero": 1020
+      },
+      {
+        "estado_factura": "PAGADA",
+        "n_registro": 1,
+        "n_reverso": 1,
+        "n_recontabilizacion": 1,
+        "n_facturas": 745,
+        "net_eq_valor_factura": 745,
+        "net_eq_zero": 0
+      },
+      {
+        "estado_factura": "REGISTRADA",
+        "n_registro": 1,
+        "n_reverso": 1,
+        "n_recontabilizacion": 0,
+        "n_facturas": 355,
+        "net_eq_valor_factura": 0,
+        "net_eq_zero": 355
+      },
+      {
+        "estado_factura": "REGISTRADA",
+        "n_registro": 1,
+        "n_reverso": 1,
+        "n_recontabilizacion": 1,
+        "n_facturas": 317,
+        "net_eq_valor_factura": 317,
+        "net_eq_zero": 0
+      }
+    ],
+    "catalogo_vs_recepciones": [
+      {
+        "cuenta_contable": "140100",
+        "nombre_cuenta": "Inventarios",
+        "naturaleza": "BIEN",
+        "admite_recepcion": 0,
+        "n_posiciones": 30878,
+        "n_posiciones_con_recepcion": 24140
+      },
+      {
+        "cuenta_contable": "150100",
+        "nombre_cuenta": "Equipos",
+        "naturaleza": "BIEN",
+        "admite_recepcion": 0,
+        "n_posiciones": 19019,
+        "n_posiciones_con_recepcion": 14860
+      },
+      {
+        "cuenta_contable": "170100",
+        "nombre_cuenta": "Anticipos",
+        "naturaleza": "OTRO",
+        "admite_recepcion": 0,
+        "n_posiciones": 11447,
+        "n_posiciones_con_recepcion": 8906
+      },
+      {
+        "cuenta_contable": "240800",
+        "nombre_cuenta": "Cuentas por pagar",
+        "naturaleza": "OTRO",
+        "admite_recepcion": 0,
+        "n_posiciones": 7626,
+        "n_posiciones_con_recepcion": 6002
+      },
+      {
+        "cuenta_contable": "510100",
+        "nombre_cuenta": "Servicios profesionales",
+        "naturaleza": "SERVICIO",
+        "admite_recepcion": 1,
+        "n_posiciones": 76483,
+        "n_posiciones_con_recepcion": 59745
+      },
+      {
+        "cuenta_contable": "510200",
+        "nombre_cuenta": "Mantenimiento",
+        "naturaleza": "SERVICIO",
+        "admite_recepcion": 1,
+        "n_posiciones": 65522,
+        "n_posiciones_con_recepcion": 50912
+      },
+      {
+        "cuenta_contable": "510300",
+        "nombre_cuenta": "Arrendamientos",
+        "naturaleza": "SERVICIO",
+        "admite_recepcion": 1,
+        "n_posiciones": 53612,
+        "n_posiciones_con_recepcion": 41835
+      },
+      {
+        "cuenta_contable": "510400",
+        "nombre_cuenta": "Publicidad",
+        "naturaleza": "SERVICIO",
+        "admite_recepcion": 1,
+        "n_posiciones": 42383,
+        "n_posiciones_con_recepcion": 33133
+      },
+      {
+        "cuenta_contable": "510500",
+        "nombre_cuenta": "Viajes",
+        "naturaleza": "SERVICIO",
+        "admite_recepcion": 1,
+        "n_posiciones": 26730,
+        "n_posiciones_con_recepcion": 20868
+      },
+      {
+        "cuenta_contable": "520100",
+        "nombre_cuenta": "Suministros",
+        "naturaleza": "BIEN",
+        "admite_recepcion": 1,
+        "n_posiciones": 49825,
+        "n_posiciones_con_recepcion": 38867
+      }
+    ]
+  },
+  "temporal_and_leakage": {
+    "order_coverage": {
+      "distinct_orders_in_incidencias": 122816,
+      "orders_without_historical_label": 27184,
+      "monthly_breakdown": [
+        {
+          "ym": "2026-01",
+          "n_orders": 13946,
+          "n_with_hist": 13946,
+          "tuvo_incidencia_1": 2432,
+          "tuvo_incidencia_0": 11514,
+          "tuvo_incidencia_null": 0,
+          "incidencia_rate_pct": 17.44,
+          "estado_abierta": 2441,
+          "estado_cerrada": 10649,
+          "estado_cancelada": 856
+        },
+        {
+          "ym": "2026-02",
+          "n_orders": 12496,
+          "n_with_hist": 12496,
+          "tuvo_incidencia_1": 2180,
+          "tuvo_incidencia_0": 10316,
+          "tuvo_incidencia_null": 0,
+          "incidencia_rate_pct": 17.45,
+          "estado_abierta": 2094,
+          "estado_cerrada": 9638,
+          "estado_cancelada": 764
+        },
+        {
+          "ym": "2026-03",
+          "n_orders": 13962,
+          "n_with_hist": 13962,
+          "tuvo_incidencia_1": 2445,
+          "tuvo_incidencia_0": 11517,
+          "tuvo_incidencia_null": 0,
+          "incidencia_rate_pct": 17.51,
+          "estado_abierta": 2356,
+          "estado_cerrada": 10720,
+          "estado_cancelada": 886
+        },
+        {
+          "ym": "2026-04",
+          "n_orders": 13625,
+          "n_with_hist": 13625,
+          "tuvo_incidencia_1": 2426,
+          "tuvo_incidencia_0": 11199,
+          "tuvo_incidencia_null": 0,
+          "incidencia_rate_pct": 17.81,
+          "estado_abierta": 2313,
+          "estado_cerrada": 10510,
+          "estado_cancelada": 802
+        },
+        {
+          "ym": "2026-05",
+          "n_orders": 14051,
+          "n_with_hist": 14051,
+          "tuvo_incidencia_1": 2415,
+          "tuvo_incidencia_0": 11636,
+          "tuvo_incidencia_null": 0,
+          "incidencia_rate_pct": 17.19,
+          "estado_abierta": 2373,
+          "estado_cerrada": 10824,
+          "estado_cancelada": 854
+        },
+        {
+          "ym": "2026-06",
+          "n_orders": 13426,
+          "n_with_hist": 13426,
+          "tuvo_incidencia_1": 2377,
+          "tuvo_incidencia_0": 11049,
+          "tuvo_incidencia_null": 0,
+          "incidencia_rate_pct": 17.7,
+          "estado_abierta": 2234,
+          "estado_cerrada": 10381,
+          "estado_cancelada": 811
+        },
+        {
+          "ym": "2026-07",
+          "n_orders": 13942,
+          "n_with_hist": 13942,
+          "tuvo_incidencia_1": 2461,
+          "tuvo_incidencia_0": 11481,
+          "tuvo_incidencia_null": 0,
+          "incidencia_rate_pct": 17.65,
+          "estado_abierta": 2356,
+          "estado_cerrada": 10809,
+          "estado_cancelada": 777
+        },
+        {
+          "ym": "2026-08",
+          "n_orders": 13954,
+          "n_with_hist": 13954,
+          "tuvo_incidencia_1": 2480,
+          "tuvo_incidencia_0": 11473,
+          "tuvo_incidencia_null": 1,
+          "incidencia_rate_pct": 17.77,
+          "estado_abierta": 2387,
+          "estado_cerrada": 10790,
+          "estado_cancelada": 777
+        },
+        {
+          "ym": "2026-09",
+          "n_orders": 13414,
+          "n_with_hist": 13414,
+          "tuvo_incidencia_1": 2358,
+          "tuvo_incidencia_0": 11056,
+          "tuvo_incidencia_null": 0,
+          "incidencia_rate_pct": 17.58,
+          "estado_abierta": 2333,
+          "estado_cerrada": 10270,
+          "estado_cancelada": 811
+        },
+        {
+          "ym": "2026-10",
+          "n_orders": 13867,
+          "n_with_hist": 0,
+          "tuvo_incidencia_1": 0,
+          "tuvo_incidencia_0": 0,
+          "tuvo_incidencia_null": 0,
+          "incidencia_rate_pct": null,
+          "estado_abierta": 2326,
+          "estado_cerrada": 10735,
+          "estado_cancelada": 806
+        },
+        {
+          "ym": "2026-11",
+          "n_orders": 13316,
+          "n_with_hist": 0,
+          "tuvo_incidencia_1": 0,
+          "tuvo_incidencia_0": 0,
+          "tuvo_incidencia_null": 0,
+          "incidencia_rate_pct": null,
+          "estado_abierta": 2227,
+          "estado_cerrada": 10359,
+          "estado_cancelada": 730
+        },
+        {
+          "ym": "INVALID:2026-13-05",
+          "n_orders": 1,
+          "n_with_hist": 0,
+          "tuvo_incidencia_1": 0,
+          "tuvo_incidencia_0": 0,
+          "tuvo_incidencia_null": 0,
+          "incidencia_rate_pct": null,
+          "estado_abierta": 0,
+          "estado_cerrada": 1,
+          "estado_cancelada": 0
+        }
+      ]
+    },
+    "temporal_lags": {
+      "facturas_carga_vs_registro": {
+        "total": 75000,
+        "carga_before_registro": 26674,
+        "carga_eq_registro": 3064,
+        "carga_after_registro": 45262,
+        "min_lag_days": -18,
+        "max_lag_days": 24,
+        "avg_lag_days": 2.96
+      },
+      "movimientos_extraccion_vs_contabilizacion": {
+        "total": 83810,
+        "min_lag_days": 10,
+        "max_lag_days": 30,
+        "avg_lag_days": 27.9
+      }
+    },
+    "leakage_analysis": {
+      "documented_leakage_columns": {
+        "incidencias_historicas": [
+          "tipo_incidencia",
+          "severidad",
+          "estado_gestion",
+          "fecha_cierre_incidencia"
+        ],
+        "movimientos_contables": [
+          "fecha_extraccion"
+        ],
+        "facturas": [
+          "fecha_carga_sistema"
+        ]
+      },
+      "incidencias_gestion_cierre_breakdown": [
+        {
+          "tuvo_incidencia": "0.0",
+          "estado_gestion": "NO_APLICA",
+          "fecha_cierre_is_null": true,
+          "count": 101241
+        },
+        {
+          "tuvo_incidencia": "1.0",
+          "estado_gestion": "CERRADA",
+          "fecha_cierre_is_null": false,
+          "count": 21574
+        },
+        {
+          "tuvo_incidencia": null,
+          "estado_gestion": "NO_APLICA",
+          "fecha_cierre_is_null": true,
+          "count": 1
+        }
+      ]
+    }
+  }
+}
