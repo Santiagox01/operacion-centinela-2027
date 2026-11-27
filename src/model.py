@@ -27,7 +27,7 @@ import numpy as np
 import pandas as pd
 import psutil
 from scipy.optimize import minimize
-from scipy.special import expit, softmax
+from scipy.special import expit, logsumexp, softmax
 
 from src.config import DOCS_DIR, FORBIDDEN_ABT_COLUMNS, OUTPUTS_DIR
 
@@ -108,6 +108,39 @@ OUTPUT_COLUMNS: tuple[str, ...] = PLANTILLA_COLUMNS + (
     "estado_orden",
     "valor_pedido_total",
     "percentil_valor_moneda",
+)
+
+# Proyección mínima de columnas desde abt_ordenes.parquet para reducir memoria (~44%)
+MODEL_QUERY_COLUMNS: tuple[str, ...] = (
+    "id_orden",
+    "cohorte",
+    "anio_mes_orden",
+    "moneda",
+    "estado_orden",
+    "valor_pedido_total",
+    "riesgo_maestro",
+    "ratio_recepcion_cantidad",
+    "flag_sin_recepcion",
+    "pct_posiciones_incompletas",
+    "flag_con_factura",
+    "ratio_facturado_valor",
+    "flag_sobrefacturacion_cantidad",
+    "flag_facturado_sin_recepcion",
+    "flag_descuadre_contable",
+    "n_reversos_contables",
+    "n_facturas_cruce_mes_doc_reg",
+    "flag_recepcion_mes_distinto",
+    "max_dias_atraso_recepcion",
+    "n_posiciones_rec_no_admitida",
+    "flag_proveedor_huerfano",
+    "flag_proveedor_bloqueado",
+    "percentil_valor_moneda",
+    "flag_fecha_orden_invalida",
+    "flag_recepcion_negativa",
+    "flag_id_orden_espacios",
+    "target_tuvo_incidencia",
+    "target_tipo_incidencia",
+    "target_severidad",
 )
 
 
@@ -255,7 +288,7 @@ class BinaryLogReg:
 
 
 class MultinomialLogReg:
-    """Regresión logística multinomial L2 (4 clases) interpretable para ranking y severidad."""
+    """Regresión logística multinomial L2 (4 clases) con clase base `SIN_INCIDENCIA` fija en 0."""
 
     def __init__(
         self,
@@ -267,34 +300,47 @@ class MultinomialLogReg:
         self.scaler = StandardScalerNP()
         self.weights: np.ndarray | None = None
 
-    def fit(self, x: np.ndarray, y_class_idx: np.ndarray) -> MultinomialLogReg:
-        """Ajusta la matriz de pesos `(p + 1, K)` mediante entropía cruzada L2."""
+    def fit(
+        self,
+        x: np.ndarray,
+        y_class_idx: np.ndarray,
+        init_weights: np.ndarray | None = None,
+    ) -> MultinomialLogReg:
+        """Ajusta pesos `(p + 1, K - 1)` mediante entropía cruzada L2 y `logsumexp` estable."""
         x_scaled = self.scaler.fit_transform(np.asarray(x, dtype=np.float64))
         y_idx = np.asarray(y_class_idx, dtype=int)
         n_samples, n_features = x_scaled.shape
+        n_nonref = self.n_classes - 1
         x_bias = np.hstack([np.ones((n_samples, 1), dtype=np.float64), x_scaled])
-        y_onehot = np.eye(self.n_classes, dtype=np.float64)[y_idx]
+        y_nonref = np.eye(self.n_classes, dtype=np.float64)[y_idx][:, 1:]
+
+        if init_weights is not None and init_weights.shape == (n_features + 1, n_nonref):
+            w0 = init_weights.ravel().copy()
+        else:
+            w0 = np.zeros((n_features + 1) * n_nonref, dtype=np.float64)
 
         def objective(w_flat: np.ndarray) -> tuple[float, np.ndarray]:
-            w_mat = w_flat.reshape(n_features + 1, self.n_classes)
-            logits = x_bias @ w_mat
-            logits = logits - np.max(logits, axis=1, keepdims=True)
-            probs = softmax(logits, axis=1)
-            loss = -float(np.mean(np.sum(y_onehot * np.log(probs + 1e-15), axis=1)))
+            w_mat = w_flat.reshape(n_features + 1, n_nonref)
+            logits_nr = x_bias @ w_mat
+            logits = np.hstack([np.zeros((n_samples, 1), dtype=np.float64), logits_nr])
+            lse = logsumexp(logits, axis=1)
+            loss = float(np.mean(lse - np.sum(y_nonref * logits_nr, axis=1)))
             loss += 0.5 * (self.l2_penalty / n_samples) * float(np.sum(w_mat[1:] ** 2))
-            grad = (x_bias.T @ (probs - y_onehot)) / n_samples
+            probs_nr = np.exp(logits_nr - lse[:, None])
+            grad = (x_bias.T @ (probs_nr - y_nonref)) / n_samples
             grad[1:] += (self.l2_penalty / n_samples) * w_mat[1:]
             return loss, grad.ravel()
 
         res = minimize(
             objective,
-            np.zeros((n_features + 1) * self.n_classes, dtype=np.float64),
+            w0,
             jac=True,
             method="L-BFGS-B",
+            options={"ftol": 1e-9, "gtol": 1e-4},
         )
         if not res.success:
             raise RuntimeError(f"MultinomialLogReg no convergió: {res.message}")
-        self.weights = res.x.reshape(n_features + 1, self.n_classes)
+        self.weights = res.x.reshape(n_features + 1, n_nonref)
         return self
 
     def predict_proba(self, x: np.ndarray) -> np.ndarray:
@@ -303,23 +349,21 @@ class MultinomialLogReg:
             raise RuntimeError("MultinomialLogReg debe entrenarse antes de predecir.")
         x_scaled = self.scaler.transform(np.asarray(x, dtype=np.float64))
         x_bias = np.hstack([np.ones((len(x_scaled), 1), dtype=np.float64), x_scaled])
-        logits = x_bias @ self.weights
-        logits = logits - np.max(logits, axis=1, keepdims=True)
+        logits_nr = x_bias @ self.weights
+        logits = np.hstack([np.zeros((len(x_scaled), 1), dtype=np.float64), logits_nr])
         return softmax(logits, axis=1)
 
     def get_top_coefficients(
         self, feature_names: tuple[str, ...] | list[str], top_n: int = 6
     ) -> dict[str, list[dict[str, float | str]]]:
-        """Extrae los coeficientes estandarizados más influyentes para cada tipo de incidencia."""
+        """Extrae los coeficientes estandarizados más influyentes frente a `SIN_INCIDENCIA`."""
         if self.weights is None:
             raise RuntimeError("MultinomialLogReg debe entrenarse antes de inspeccionar pesos.")
         coef_matrix = self.weights[1:, :]
-        baseline = coef_matrix[:, 0]
         summary: dict[str, list[dict[str, float | str]]] = {}
 
         for cls_idx, cls_name in enumerate(INCIDENT_CLASSES[1:], start=1):
-            # Contraste frente a SIN_INCIDENCIA para interpretabilidad directa de odds-ratio
-            delta = coef_matrix[:, cls_idx] - baseline
+            delta = coef_matrix[:, cls_idx - 1]
             order = np.argsort(-np.abs(delta))[:top_n]
             summary[cls_name] = [
                 {"feature": str(feature_names[j]), "log_odds_vs_normal": round(float(delta[j]), 4)}
@@ -697,7 +741,8 @@ def run_model_validation_and_scoring(
     con = duckdb.connect()
     try:
         escaped = str(abt_path.resolve()).replace("'", "''")
-        df = con.execute(f"SELECT * FROM read_parquet('{escaped}')").df()
+        cols_sql = ", ".join(MODEL_QUERY_COLUMNS)
+        df = con.execute(f"SELECT {cols_sql} FROM read_parquet('{escaped}')").df()
     finally:
         con.close()
 
@@ -753,10 +798,14 @@ def run_model_validation_and_scoring(
         y_val_bin, p_multi, val_df["target_tipo_incidencia"]
     )
 
-    # Reentrenamiento final sobre todo el histórico Ene–Sep (122,816 órdenes) y scoring de cierre
+    # Reentrenamiento final con warm-start sobre todo el histórico Ene–Sep y scoring de cierre
     x_hist = build_feature_matrix(hist_df).to_numpy()
     y_hist_cls = hist_df["target_tipo_incidencia"].map(class_to_idx).to_numpy(dtype=int)
-    final_model = MultinomialLogReg(l2_penalty=DEFAULT_L2_PENALTY).fit(x_hist, y_hist_cls)
+    final_model = MultinomialLogReg(l2_penalty=DEFAULT_L2_PENALTY).fit(
+        x_hist,
+        y_hist_cls,
+        init_weights=multi_model_oot.weights,
+    )
 
     x_cierre = build_feature_matrix(cierre_df).to_numpy()
     probs_cierre = final_model.predict_proba(x_cierre)

@@ -31,30 +31,30 @@
       "flag_proveedor_bloqueado",
       "percentil_valor_moneda"
     ],
-    "elapsed_seconds": 31.743,
-    "process_rss_mb": 614.82
+    "elapsed_seconds": 5.146,
+    "process_rss_mb": 448.68
   },
   "oot_validation": {
     "val_incidence_rate": 0.1768,
     "models_comparison": {
       "baseline_riesgo_maestro": {
         "roc_auc": 0.4979,
-        "pr_auc": 0.178,
+        "pr_auc": 0.1789,
         "brier_score": null,
-        "precision_at_5pct": 0.1871,
-        "recall_at_5pct": 0.0529,
-        "lift_at_5pct": 1.06,
-        "precision_at_10pct": 0.1827,
-        "recall_at_10pct": 0.1033,
-        "lift_at_10pct": 1.03,
-        "precision_at_20pct": 0.1739,
-        "recall_at_20pct": 0.1968,
-        "lift_at_20pct": 0.98,
-        "alta_severity_recall_at_10pct": 0.0864
+        "precision_at_5pct": 0.1893,
+        "recall_at_5pct": 0.0535,
+        "lift_at_5pct": 1.07,
+        "precision_at_10pct": 0.1835,
+        "recall_at_10pct": 0.1038,
+        "lift_at_10pct": 1.04,
+        "precision_at_20pct": 0.1772,
+        "recall_at_20pct": 0.2005,
+        "lift_at_20pct": 1.0,
+        "alta_severity_recall_at_10pct": 0.0955
       },
       "reglas_negocio": {
         "roc_auc": 0.6632,
-        "pr_auc": 0.3234,
+        "pr_auc": 0.3235,
         "brier_score": null,
         "precision_at_5pct": 0.4437,
         "recall_at_5pct": 0.1255,
@@ -83,32 +83,32 @@
         "alta_severity_recall_at_10pct": 1.0
       },
       "logreg_multinomial_4clases": {
-        "roc_auc": 0.6694,
-        "pr_auc": 0.3284,
+        "roc_auc": 0.6693,
+        "pr_auc": 0.3282,
         "brier_score": 0.1347,
         "precision_at_5pct": 0.4759,
         "recall_at_5pct": 0.1346,
         "lift_at_5pct": 2.69,
-        "precision_at_10pct": 0.3925,
-        "recall_at_10pct": 0.222,
-        "lift_at_10pct": 2.22,
-        "precision_at_20pct": 0.3375,
-        "recall_at_20pct": 0.3818,
+        "precision_at_10pct": 0.394,
+        "recall_at_10pct": 0.2228,
+        "lift_at_10pct": 2.23,
+        "precision_at_20pct": 0.3377,
+        "recall_at_20pct": 0.382,
         "lift_at_20pct": 1.91,
         "alta_severity_recall_at_10pct": 1.0
       },
       "hibrido_final": {
         "roc_auc": 0.6661,
-        "pr_auc": 0.3277,
+        "pr_auc": 0.3278,
         "brier_score": null,
-        "precision_at_5pct": 0.4722,
-        "recall_at_5pct": 0.1335,
-        "lift_at_5pct": 2.67,
-        "precision_at_10pct": 0.3984,
-        "recall_at_10pct": 0.2253,
+        "precision_at_5pct": 0.473,
+        "recall_at_5pct": 0.1337,
+        "lift_at_5pct": 2.68,
+        "precision_at_10pct": 0.398,
+        "recall_at_10pct": 0.2251,
         "lift_at_10pct": 2.25,
-        "precision_at_20pct": 0.3389,
-        "recall_at_20pct": 0.3834,
+        "precision_at_20pct": 0.3393,
+        "recall_at_20pct": 0.3838,
         "lift_at_20pct": 1.92,
         "alta_severity_recall_at_10pct": 1.0
       }
@@ -116,109 +116,109 @@
     "multinomial_per_class_oot": {
       "REGISTRO_TARDIO": {
         "prevalence": 0.0877,
-        "roc_auc": 0.6922,
-        "pr_auc": 0.1567
+        "roc_auc": 0.692,
+        "pr_auc": 0.1564
       },
       "RECEPCION_INCOMPLETA": {
         "prevalence": 0.0745,
         "roc_auc": 0.9155,
-        "pr_auc": 0.3447
+        "pr_auc": 0.3445
       },
       "SOBREFACTURACION": {
         "prevalence": 0.0145,
         "roc_auc": 0.9939,
-        "pr_auc": 0.5948
+        "pr_auc": 0.5935
       }
     },
     "calibration_deciles_oot": [
       {
         "decil": 1,
         "n": 2737,
-        "prob_media": 0.1005,
-        "tasa_incidencia_real": 0.1056,
+        "prob_media": 0.1006,
+        "tasa_incidencia_real": 0.1071,
         "sobrefacturacion": 0,
         "recepcion_incompleta": 0,
-        "registro_tardio": 289
+        "registro_tardio": 293
       },
       {
         "decil": 2,
         "n": 2737,
         "prob_media": 0.1024,
-        "tasa_incidencia_real": 0.1041,
+        "tasa_incidencia_real": 0.1023,
         "sobrefacturacion": 0,
         "recepcion_incompleta": 0,
-        "registro_tardio": 285
+        "registro_tardio": 280
       },
       {
         "decil": 3,
         "n": 2737,
         "prob_media": 0.1033,
-        "tasa_incidencia_real": 0.1081,
+        "tasa_incidencia_real": 0.1071,
         "sobrefacturacion": 0,
         "recepcion_incompleta": 0,
-        "registro_tardio": 296
+        "registro_tardio": 293
       },
       {
         "decil": 4,
         "n": 2736,
         "prob_media": 0.1043,
-        "tasa_incidencia_real": 0.106,
+        "tasa_incidencia_real": 0.1115,
         "sobrefacturacion": 0,
         "recepcion_incompleta": 0,
-        "registro_tardio": 290
+        "registro_tardio": 305
       },
       {
         "decil": 5,
         "n": 2737,
         "prob_media": 0.1055,
-        "tasa_incidencia_real": 0.1049,
+        "tasa_incidencia_real": 0.1005,
         "sobrefacturacion": 0,
         "recepcion_incompleta": 0,
-        "registro_tardio": 287
+        "registro_tardio": 275
       },
       {
         "decil": 6,
         "n": 2737,
         "prob_media": 0.1095,
-        "tasa_incidencia_real": 0.1122,
+        "tasa_incidencia_real": 0.1125,
         "sobrefacturacion": 0,
         "recepcion_incompleta": 0,
-        "registro_tardio": 307
+        "registro_tardio": 308
       },
       {
         "decil": 7,
         "n": 2736,
-        "prob_media": 0.1913,
-        "tasa_incidencia_real": 0.1864,
+        "prob_media": 0.1914,
+        "tasa_incidencia_real": 0.186,
         "sobrefacturacion": 0,
         "recepcion_incompleta": 0,
-        "registro_tardio": 510
+        "registro_tardio": 509
       },
       {
         "decil": 8,
         "n": 2737,
-        "prob_media": 0.255,
+        "prob_media": 0.2551,
         "tasa_incidencia_real": 0.2656,
         "sobrefacturacion": 0,
-        "recepcion_incompleta": 596,
-        "registro_tardio": 131
+        "recepcion_incompleta": 595,
+        "registro_tardio": 132
       },
       {
         "decil": 9,
         "n": 2737,
         "prob_media": 0.2816,
-        "tasa_incidencia_real": 0.2821,
+        "tasa_incidencia_real": 0.281,
         "sobrefacturacion": 0,
-        "recepcion_incompleta": 772,
+        "recepcion_incompleta": 769,
         "registro_tardio": 0
       },
       {
         "decil": 10,
         "n": 2737,
-        "prob_media": 0.4157,
-        "tasa_incidencia_real": 0.3928,
+        "prob_media": 0.4155,
+        "tasa_incidencia_real": 0.3942,
         "sobrefacturacion": 398,
-        "recepcion_incompleta": 672,
+        "recepcion_incompleta": 676,
         "registro_tardio": 5
       }
     ]
@@ -227,88 +227,88 @@
     "REGISTRO_TARDIO": [
       {
         "feature": "flag_rec_lt_60",
-        "log_odds_vs_normal": -2.342
+        "log_odds_vs_normal": -2.3126
       },
       {
         "feature": "flag_sobrefact_gt_108",
-        "log_odds_vs_normal": -0.7718
+        "log_odds_vs_normal": -0.8517
       },
       {
         "feature": "flag_sin_recepcion",
-        "log_odds_vs_normal": -0.3902
+        "log_odds_vs_normal": -0.4571
       },
       {
         "feature": "excess_fac_valor",
-        "log_odds_vs_normal": -0.3051
+        "log_odds_vs_normal": -0.4483
       },
       {
         "feature": "is_abierta",
-        "log_odds_vs_normal": 0.267
+        "log_odds_vs_normal": 0.2673
       },
       {
-        "feature": "flag_sobrefact_x_rec_incompleta",
-        "log_odds_vs_normal": -0.1288
+        "feature": "flag_facturado_sin_recepcion",
+        "log_odds_vs_normal": -0.2415
       }
     ],
     "RECEPCION_INCOMPLETA": [
       {
         "feature": "flag_rec_lt_60",
-        "log_odds_vs_normal": 3.6457
-      },
-      {
-        "feature": "flag_sobrefact_x_rec_incompleta",
-        "log_odds_vs_normal": -0.4889
+        "log_odds_vs_normal": 3.5804
       },
       {
         "feature": "flag_rec_60_80",
-        "log_odds_vs_normal": -0.3587
+        "log_odds_vs_normal": -0.6995
+      },
+      {
+        "feature": "flag_sobrefact_x_rec_incompleta",
+        "log_odds_vs_normal": -0.4692
       },
       {
         "feature": "is_abierta",
-        "log_odds_vs_normal": 0.2582
+        "log_odds_vs_normal": 0.2585
       },
       {
         "feature": "excess_fac_valor",
-        "log_odds_vs_normal": -0.2189
+        "log_odds_vs_normal": -0.2128
       },
       {
-        "feature": "flag_proveedor_huerfano",
-        "log_odds_vs_normal": 0.0301
+        "feature": "flag_sobrefact_gt_108",
+        "log_odds_vs_normal": -0.1718
       }
     ],
     "SOBREFACTURACION": [
       {
         "feature": "flag_sobrefact_gt_108",
-        "log_odds_vs_normal": 1.8166
-      },
-      {
-        "feature": "flag_con_factura",
-        "log_odds_vs_normal": 0.3062
-      },
-      {
-        "feature": "flag_rec_lt_60",
-        "log_odds_vs_normal": 0.2383
+        "log_odds_vs_normal": 1.6625
       },
       {
         "feature": "is_abierta",
-        "log_odds_vs_normal": 0.2141
+        "log_odds_vs_normal": 0.2066
       },
       {
-        "feature": "ratio_recepcion_cantidad",
-        "log_odds_vs_normal": 0.1099
+        "feature": "flag_con_factura",
+        "log_odds_vs_normal": 0.1057
       },
       {
-        "feature": "pct_posiciones_incompletas",
-        "log_odds_vs_normal": 0.0814
+        "feature": "flag_rec_lt_60",
+        "log_odds_vs_normal": 0.0982
+      },
+      {
+        "feature": "flag_sobrefact_x_rec_incompleta",
+        "log_odds_vs_normal": 0.0858
+      },
+      {
+        "feature": "flag_rec_60_80",
+        "log_odds_vs_normal": -0.0779
       }
     ]
   },
   "cierre_scoring_summary": {
     "priority_tier_counts": {
-      "BAJA": 17802,
-      "MEDIA": 7163,
-      "ALTA": 1880,
-      "CRITICA": 339
+      "BAJA": 17793,
+      "MEDIA": 7173,
+      "ALTA": 1881,
+      "CRITICA": 337
     },
     "main_reason_counts": {
       "CONTROL_PREVENTIVO_BAJO_RIESGO": 16012,
@@ -320,8 +320,8 @@
       "SOBREFACTURACION_Y_RECEPCION_INCOMPLETA": 293,
       "ANOMALIA_CALIDAD_DATO": 9
     },
-    "score_min": 6.58,
-    "score_median": 11.53,
+    "score_min": 6.18,
+    "score_median": 11.55,
     "score_max": 100.0
   }
 }

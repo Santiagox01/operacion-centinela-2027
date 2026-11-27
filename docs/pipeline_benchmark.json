@@ -1,0 +1,44 @@
+{
+  "metadata": {
+    "data_dir": "C:\\Users\\santy\\OneDrive\\Escritorio\\Prueba_técnica_SGP\\Paquete_Candidatos\\datos",
+    "output_dir": "C:\\Users\\santy\\OneDrive\\Escritorio\\Prueba_técnica_SGP\\outputs",
+    "docs_dir": "C:\\Users\\santy\\OneDrive\\Escritorio\\Prueba_técnica_SGP\\docs",
+    "skip_audit": false,
+    "total_elapsed_seconds": 25.282,
+    "peak_rss_mb": 448.68
+  },
+  "stages": [
+    {
+      "stage": "1_audit",
+      "elapsed_seconds": 16.167,
+      "rss_mb": 138.14,
+      "total_input_rows": 1320698
+    },
+    {
+      "stage": "2_etl_sql_duckdb",
+      "elapsed_seconds": 3.897,
+      "rss_mb": 143.31,
+      "abt_rows": 150000,
+      "all_reconciliation_checks_passed": true
+    },
+    {
+      "stage": "3_model_and_scoring",
+      "elapsed_seconds": 5.146,
+      "rss_mb": 448.68,
+      "n_scored_orders": 27184
+    }
+  ],
+  "reconciliation_passed": true,
+  "oot_summary": {
+    "baseline_roc_auc": 0.4979,
+    "hibrido_roc_auc": 0.6661,
+    "hibrido_precision_at_10pct": 0.398,
+    "hibrido_lift_at_10pct": 2.25,
+    "alta_severity_recall_at_10pct": 1.0
+  },
+  "outputs": {
+    "resultado_priorizacion_csv": "C:\\Users\\santy\\OneDrive\\Escritorio\\Prueba_técnica_SGP\\outputs\\resultado_priorizacion.csv",
+    "facturas_sin_orden_csv": "C:\\Users\\santy\\OneDrive\\Escritorio\\Prueba_técnica_SGP\\outputs\\facturas_sin_orden.csv",
+    "abt_ordenes_parquet": "C:\\Users\\santy\\OneDrive\\Escritorio\\Prueba_técnica_SGP\\outputs\\abt_ordenes.parquet"
+  }
+}

@@ -3,8 +3,8 @@
     "data_dir": "C:\\Users\\santy\\OneDrive\\Escritorio\\Prueba_técnica_SGP\\Paquete_Candidatos\\datos",
     "total_rows": 1320698,
     "table_count": 10,
-    "elapsed_seconds": 18.287,
-    "process_rss_mb": 57.07
+    "elapsed_seconds": 16.167,
+    "process_rss_mb": 138.04
   },
   "row_counts": {
     "catalogo_cuentas": 10,
@@ -1031,7 +1031,7 @@
       "max_abs_diff": 4e-06,
       "raw_sum_valor_posicion": 79426244220709.23,
       "dedup_pk_rows": 383525,
-      "dedup_sum_valor_posicion": 79377684968083.31
+      "dedup_sum_valor_posicion": 79377684968083.48
     },
     "facturas_vs_detalle": {
       "total_facturas": 75000,

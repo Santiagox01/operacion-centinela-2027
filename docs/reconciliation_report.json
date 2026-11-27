@@ -4,8 +4,8 @@
     "abt_parquet_path": "C:\\Users\\santy\\OneDrive\\Escritorio\\Prueba_técnica_SGP\\outputs\\abt_ordenes.parquet",
     "facturas_sin_orden_path": "C:\\Users\\santy\\OneDrive\\Escritorio\\Prueba_técnica_SGP\\outputs\\facturas_sin_orden.csv",
     "input_total_rows": 1320698,
-    "elapsed_seconds": 5.453,
-    "process_rss_mb": 58.88
+    "elapsed_seconds": 3.897,
+    "process_rss_mb": 143.3
   },
   "reconciliation": {
     "all_passed": true,
