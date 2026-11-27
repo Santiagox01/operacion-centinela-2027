@@ -22,7 +22,7 @@ Durante el cierre mensual de compras (órdenes, posiciones, recepciones, factura
 ```
 
 - **Granularidad principal (`id_orden`):** las tablas hijas se pre-agregan de forma independiente en CTEs SQL antes de cruzarlas con `ordenes_compra`, evitando multiplicación de importes (cardinalidad `1:N` orden→posiciones/recepciones y `1:N` orden→facturas).
-- **Alcance de salida (`CIERRE_OCT_NOV`):** el flujo procesa los **1,320,698 registros completos**, calibra/valida sobre **Ene–Sep 2026 (`122,816` órdenes con etiqueta histórica)** y prioriza las **27,184 órdenes vigentes sin cierre (`Oct–Nov 2026` + `OC00000334`)**, acompañadas de `facturas_sin_orden.csv` para garantizar trazabilidad del 100% de la facturación (`$24.85B COP` en `1,200` facturas sin orden, `56` con descuadre contable).
+- **Alcance de salida (`CIERRE_OCT_NOV`):** el flujo procesa los **1,320,698 registros completos**, calibra/valida sobre **Ene–Sep 2026 (`122,816` órdenes con etiqueta histórica)** y prioriza las **27,184 órdenes vigentes sin cierre (`Oct–Nov 2026` + `OC00000334`)**, acompañadas de `facturas_sin_orden.csv` para garantizar trazabilidad del 100% de la facturación (`$24.85 mil millones COP` en `1,200` facturas sin orden, `56` con descuadre contable).
 - **Rendimiento (`docs/pipeline_benchmark.json`):** lectura columnar con DuckDB, proyección de 29 columnas en scoring y parametrización con clase base fija + *warm-start* convexo. Flujo completo: **25.28 s** y **448.68 MB RSS pico** (`1_audit`: 16.17 s, `2_etl_sql_duckdb`: 3.90 s, `3_model_and_scoring`: 5.15 s frente a 31.74 s iniciales; modo recurrente `--skip-audit`: **~9.0 s**).
 
 ---

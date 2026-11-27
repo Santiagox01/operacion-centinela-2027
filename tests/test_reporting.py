@@ -12,7 +12,7 @@ from src.reporting import generate_figures_and_presentation
 
 
 def test_generate_figures_and_five_slide_presentation(tmp_path: Path) -> None:
-    """Verifica creación de 3 gráficos PNG y una presentación válida de exactamente 5 diapositivas."""
+    """Verifica creación de 4 gráficos PNG y una presentación válida de exactamente 5 diapositivas."""
     required = [
         DOCS_DIR / "audit_summary.json",
         DOCS_DIR / "reconciliation_report.json",
@@ -33,7 +33,7 @@ def test_generate_figures_and_five_slide_presentation(tmp_path: Path) -> None:
         pptx_path=pptx_path,
     )
 
-    for key in ("fig1", "fig2", "fig3", "pptx"):
+    for key in ("fig0", "fig1", "fig2", "fig3", "pptx"):
         assert Path(artifacts[key]).exists()
         assert Path(artifacts[key]).stat().st_size > 0
 
@@ -48,6 +48,7 @@ def test_generate_figures_and_five_slide_presentation(tmp_path: Path) -> None:
         ]
         assert len(texts) >= 2
 
-    # Las diapositivas 3 y 4 deben incluir sus figuras incrustadas
+    # Las diapositivas 1, 3 y 4 deben incluir sus figuras incrustadas
+    assert sum(1 for sh in prs.slides[0].shapes if sh.shape_type == 13) == 1
     assert sum(1 for sh in prs.slides[2].shapes if sh.shape_type == 13) == 2
     assert sum(1 for sh in prs.slides[3].shapes if sh.shape_type == 13) == 1
