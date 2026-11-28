@@ -636,7 +636,7 @@ def _generate_fig1_business_problem(data: dict[str, Any], figures_dir: Path) -> 
 
 def _render_fig2_frame(data: dict[str, Any], progress: float, dpi: int) -> Image.Image:
     ease = _ease_out_cubic(progress)
-    fig = plt.figure(figsize=(7.90, 5.08), dpi=dpi, facecolor=HEX_CARBON)
+    fig = plt.figure(figsize=(7.90, 4.94), dpi=dpi, facecolor=HEX_CARBON)
 
     mc = data["model"]["oot_validation"]["models_comparison"]
     base_cap = mc["baseline_riesgo_maestro"]["alta_severity_recall_at_10pct"] * 100.0
@@ -1414,78 +1414,111 @@ def _build_slide_2(prs: Presentation, data: dict[str, Any], fig1_path: Path) -> 
 
 
 def _build_slide_3(prs: Presentation, data: dict[str, Any], fig2_path: Path) -> None:
-    """Slide 3: Base contable cuadrada en 0,0 + Prueba real Antes vs. Después."""
+    """Slide 3: Arquitectura end-to-end en 0,0 + Prueba real Antes vs. Después."""
     slide = prs.slides.add_slide(prs.slide_layouts[6])
     _set_bg(slide, RGB_CARBON)
 
     _add_slide_header(
         slide,
-        eyebrow="02  ·  DATOS CONFIABLES Y PRUEBA EN MESES REALES (AGO – SEP · 27.368 ÓRDENES)",
-        title="Con las cifras cuadradas en 0,0, Centinela multiplica por 10,5 la captura del riesgo severo",
+        eyebrow="02  ·  ARQUITECTURA Y PRUEBA EN MESES REALES (AGO – SEP · 27.368 ÓRDENES)",
+        title="Arquitectura cuadrada en 0,0: Centinela multiplica por 10,5 la captura del riesgo severo",
         title_w=CONTENT_W,
         title_size=20.0,
     )
 
-    _add_rect(slide, MARGIN_X, 1.24, CONTENT_W, 0.015, RGB_RULE)
+    _add_rect(slide, MARGIN_X, 1.22, CONTENT_W, 0.015, RGB_RULE)
 
-    # Franja superior compacta de confianza en los datos (reemplaza la lámina técnica anterior)
-    _add_rect(slide, MARGIN_X, 1.32, CONTENT_W, 0.60, RGB_SURFACE, line_rgb=RGB_RULE, line_pt=0.75)
-    _add_rect(slide, MARGIN_X, 1.32, 0.07, 0.60, RGB_EMERALD, name="anim|auto|2|wipe|60|2")
-
-    trust_cols = [
-        ("10 archivos → 150.000 órdenes", "1,32 M filas · -1.051 dup. reales", RGB_WHITE),
-        ("8 / 8 controles = 0,0", "18.243 líneas fraccionadas íntegras", RGB_EMERALD),
-        (f"{_fmt_int(data['orphan_count'])} sin orden aparte", f"{_fmt_bill_cop(data['orphan_sum'])} COP · {_fmt_int(data['orphan_descuadres'])} descuadres", RGB_YELLOW),
-        ("0 % datos del futuro", "4 alertas de calidad preservadas", RGB_SKY),
+    # Flujo superior editable de arquitectura end-to-end en 5 bloques conectados
+    bench_stages = {s["stage"]: s["elapsed_seconds"] for s in data["bench"]["stages"]}
+    arch_nodes = [
+        (
+            "1 · FUENTES (10 CSV)",
+            "1,32 M registros crudos",
+            "Compras, entregas y pagos",
+            RGB_SKY,
+        ),
+        (
+            f"2 · AUDITORÍA ({_fmt_dec(bench_stages['1_audit'], 1)} s)",
+            "Calidad y cero fuga futura",
+            "-1.051 dup. · 4 alertas",
+            RGB_YELLOW,
+        ),
+        (
+            f"3 · INTEGRACIÓN SQL ({_fmt_dec(bench_stages['2_etl_sql_duckdb'], 1)} s)",
+            "DuckDB · 150.000 órdenes",
+            "8/8 = 0,0 · 18.243 frac.",
+            RGB_EMERALD,
+        ),
+        (
+            f"4 · MOTOR HÍBRIDO ({_fmt_dec(bench_stages['3_model_and_scoring'], 1)} s)",
+            "Modelo + reglas contables",
+            "Puntaje explicable 0–100",
+            RGB_YELLOW,
+        ),
+        (
+            "5 · SALIDAS ACCIONABLES",
+            f"{_fmt_int(data['n_focus'])} órdenes prioritarias",
+            f"+ {_fmt_int(data['orphan_count'])} sin orden aparte",
+            RGB_RED,
+        ),
     ]
-    for idx, (t_head, t_sub, t_col) in enumerate(trust_cols):
-        tx = 0.78 + idx * 2.99
-        if idx > 0:
-            _add_rect(slide, tx - 0.11, 1.40, 0.012, 0.44, RGB_RULE)
-        tf_t = _add_textbox(slide, tx, 1.37, 2.86, 0.50, name=f"anim|auto|{3 + idx}|fade|{70 + idx * 40}|{3 + idx}")
-        _add_para(tf_t, t_head, size=9.8, color=t_col, bold=True, space_after=1, first=True)
-        _add_para(tf_t, t_sub, size=8.2, color=RGB_LIGHT)
+    node_y = 1.30
+    node_w = 2.21
+    node_h = 0.78
+    arrow_w = 0.26
+    for idx, (n_title, n_main, n_sub, n_col) in enumerate(arch_nodes):
+        nx = MARGIN_X + idx * (node_w + arrow_w)
+        _add_rect(slide, nx, node_y, node_w, node_h, RGB_SURFACE, line_rgb=RGB_RULE, line_pt=0.85)
+        _add_rect(slide, nx, node_y, node_w, 0.045, n_col, name=f"anim|auto|{2 + idx}|wipe|{50 + idx * 55}|{2 + idx}")
+        tf_n = _add_textbox(slide, nx + 0.08, node_y + 0.06, node_w - 0.16, node_h - 0.08, name=f"anim|auto|{7 + idx}|fade|{60 + idx * 55}|{7 + idx}")
+        _add_para(tf_n, n_title, size=8.3, color=n_col, bold=True, space_after=1, first=True)
+        _add_para(tf_n, n_main, size=8.4, color=RGB_WHITE, bold=True, space_after=1)
+        _add_para(tf_n, n_sub, size=7.7, color=RGB_LIGHT)
 
-    _add_picture(slide, fig2_path, 0.58, 2.02, 7.90, 5.08, name="anim|c1|1|fade|0|7")
+        if idx < len(arch_nodes) - 1:
+            tf_arr = _add_textbox(slide, nx + node_w, node_y + 0.18, arrow_w, 0.40)
+            _add_para(tf_arr, "→", size=14.0, color=RGB_MUTED, bold=True, align=PP_ALIGN.CENTER, first=True)
 
-    _add_rect(slide, 8.64, 2.02, 0.015, 5.08, RGB_RULE)
+    _add_picture(slide, fig2_path, 0.58, 2.18, 7.90, 4.94, name="anim|c1|1|fade|0|12")
+
+    _add_rect(slide, 8.64, 2.18, 0.015, 4.94, RGB_RULE)
 
     rx = 8.84
     rw = 3.87
 
     # 1. Impacto real frente al indicador actual
-    tf_hero = _add_textbox(slide, rx, 1.98, rw, 1.56, name="anim|c1|2|ascend|90|8")
-    _add_para(tf_hero, "10,5×", size=36, color=RGB_EMERALD, bold=True, font=FONT_DISPLAY, line_spacing=0.92, space_after=1, first=True)
-    _add_para(tf_hero, "más captura de riesgo severo que el indicador actual", size=9.8, color=RGB_WHITE, bold=True, space_after=3)
+    tf_hero = _add_textbox(slide, rx, 2.14, rw, 1.52, name="anim|c1|2|ascend|90|13")
+    _add_para(tf_hero, "10,5×", size=34, color=RGB_EMERALD, bold=True, font=FONT_DISPLAY, line_spacing=0.92, space_after=1, first=True)
+    _add_para(tf_hero, "más captura de riesgo severo que el indicador actual", size=9.6, color=RGB_WHITE, bold=True, space_after=3)
     _add_para(
         tf_hero,
         "En meses reales atrapamos 220/220 casos de severidad alta (149 fallas + 71 alertas fuente) y 398/398 cobros en exceso arriba; 4 de cada 10 órdenes revisadas fallan de verdad (39,8 %).",
-        size=8.5,
+        size=8.4,
         color=RGB_LIGHT,
-        line_spacing=1.16,
+        line_spacing=1.15,
     )
 
-    _add_rect(slide, rx, 3.60, rw, 0.012, RGB_RULE)
+    _add_rect(slide, rx, 3.70, rw, 0.012, RGB_RULE)
 
     # 2. Capacidad de detección por tipo de falla (escala intuitiva sin jerga)
     mc = data["model"]["oot_validation"]["multinomial_per_class_oot"]
-    tf_auc_t = _add_textbox(slide, rx, 3.66, rw, 0.25, name="anim|c2|1|fade|0|9")
-    _add_para(tf_auc_t, "¿QUÉ FALLAS DETECTA MEJOR? (0,5 AZAR → 1,0 IDEAL)", size=8.7, color=RGB_YELLOW, bold=True, first=True)
+    tf_auc_t = _add_textbox(slide, rx, 3.76, rw, 0.24, name="anim|c2|1|fade|0|14")
+    _add_para(tf_auc_t, "¿QUÉ FALLAS DETECTA MEJOR? (0,5 AZAR → 1,0 IDEAL)", size=8.6, color=RGB_YELLOW, bold=True, first=True)
 
     auc_rows = [
-        ("Cobros en exceso", mc["SOBREFACTURACION"]["roc_auc"], "398/398 en grupo 10", RGB_RED, 3.96),
-        ("Entregas incompletas", mc["RECEPCION_INCOMPLETA"]["roc_auc"], "brecha física clara", RGB_YELLOW, 4.42),
-        ("Registros tardíos", mc["REGISTRO_TARDIO"]["roc_auc"], "más humano y variable", RGB_SKY, 4.88),
+        ("Cobros en exceso", mc["SOBREFACTURACION"]["roc_auc"], "398/398 en grupo 10", RGB_RED, 4.04),
+        ("Entregas incompletas", mc["RECEPCION_INCOMPLETA"]["roc_auc"], "brecha física clara", RGB_YELLOW, 4.49),
+        ("Registros tardíos", mc["REGISTRO_TARDIO"]["roc_auc"], "más humano y variable", RGB_SKY, 4.94),
     ]
     for idx, (cls_lbl, auc_v, cls_note, bar_c, row_y) in enumerate(auc_rows):
-        tf_l = _add_textbox(slide, rx, row_y, 3.10, 0.26, name=f"anim|c2|{idx + 2}|fade|{idx * 50}|{10 + idx}")
-        _add_para(tf_l, f"{cls_lbl}  ·  {cls_note}", size=8.6, color=RGB_LIGHT, first=True)
+        tf_l = _add_textbox(slide, rx, row_y, 3.10, 0.25, name=f"anim|c2|{idx + 2}|fade|{idx * 50}|{15 + idx}")
+        _add_para(tf_l, f"{cls_lbl}  ·  {cls_note}", size=8.5, color=RGB_LIGHT, first=True)
 
-        tf_v = _add_textbox(slide, rx + 3.10, row_y - 0.05, rw - 3.10, 0.32, name=f"anim|c2|{idx + 5}|fade|{idx * 50}|{13 + idx}")
+        tf_v = _add_textbox(slide, rx + 3.10, row_y - 0.05, rw - 3.10, 0.30, name=f"anim|c2|{idx + 5}|fade|{idx * 50}|{18 + idx}")
         _add_para(
             tf_v,
             _fmt_dec(round(auc_v + 1e-9, 2), 2),
-            size=12.6,
+            size=12.4,
             color=bar_c,
             bold=True,
             font=FONT_DISPLAY,
@@ -1493,27 +1526,26 @@ def _build_slide_3(prs: Presentation, data: dict[str, Any], fig2_path: Path) -> 
             first=True,
         )
 
-        _add_rect(slide, rx, row_y + 0.27, rw, 0.075, RGB_SURFACE)
-        _add_rect(slide, rx, row_y + 0.27, rw * auc_v, 0.075, bar_c, name=f"anim|c2|{idx + 8}|wipe|{idx * 60}|{16 + idx}")
+        _add_rect(slide, rx, row_y + 0.26, rw, 0.072, RGB_SURFACE)
+        _add_rect(slide, rx, row_y + 0.26, rw * auc_v, 0.072, bar_c, name=f"anim|c2|{idx + 8}|wipe|{idx * 60}|{21 + idx}")
 
-    _add_rect(slide, rx, 5.38, rw, 0.012, RGB_RULE)
+    _add_rect(slide, rx, 5.42, rw, 0.012, RGB_RULE)
 
     # 3. Cómo prioriza sin caja negra + velocidad
-    tf_how = _add_textbox(slide, rx, 5.46, rw, 1.64, name="anim|c2|11|ascend|100|19")
-    _add_para(tf_how, "CÓMO PRIORIZA (SIN CAJA NEGRA)", size=8.9, color=RGB_YELLOW, bold=True, space_after=3, first=True)
+    tf_how = _add_textbox(slide, rx, 5.48, rw, 1.62, name="anim|c2|11|ascend|100|24")
+    _add_para(tf_how, "CÓMO PRIORIZA (SIN CAJA NEGRA)", size=8.8, color=RGB_YELLOW, bold=True, space_after=3, first=True)
     _add_para(
         tf_how,
         "Combina el riesgo aprendido de meses anteriores, alertas fijas contables y el tamaño de cada orden en un puntaje claro de 0 a 100.",
-        size=8.8,
+        size=8.7,
         color=RGB_LIGHT,
-        line_spacing=1.16,
-        space_after=6,
+        line_spacing=1.15,
+        space_after=5,
     )
-    bench_stages = {s["stage"]: s["elapsed_seconds"] for s in data["bench"]["stages"]}
     _add_para(
         tf_how,
         f"Cálculo completo en {_fmt_dec(bench_stages['3_model_and_scoring'], 1)} s (6,2× más rápido)",
-        size=9.5,
+        size=9.4,
         color=RGB_EMERALD,
         bold=True,
         space_after=2,
@@ -1521,7 +1553,7 @@ def _build_slide_3(prs: Presentation, data: dict[str, Any], fig2_path: Path) -> 
     _add_para(
         tf_how,
         f"Integración {_fmt_dec(bench_stages['2_etl_sql_duckdb'], 1)} s  ·  Auditoría {_fmt_dec(bench_stages['1_audit'], 1)} s  ·  Total {_fmt_dec(data['bench']['metadata']['total_elapsed_seconds'], 1)} s",
-        size=8.4,
+        size=8.3,
         color=RGB_MUTED,
     )
 
