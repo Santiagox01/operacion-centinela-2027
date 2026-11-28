@@ -1,1620 +1,1942 @@
-"""Generación de gráficos ejecutivos (350 DPI + GIFs animados) y presentación ejecutiva (Paso 6).
-
-Construye 4 figuras en modo oscuro con doble salida —PNG estático a 350 DPI (PDF) y GIF animado
-*cubic ease-out* de reproducción única— e integra una presentación 16:9 de comité directivo
-con paleta carbón oscuro y azul noche, acento Bancolombia amarillo, verde esmeralda para
-resultados positivos y rojo exclusivo para alertas y riesgos críticos.
-"""
+"""Generación de visualizaciones ejecutivas y reconstrucción integral de Operación Centinela (Paso 6)."""
 
 from __future__ import annotations
 
 import argparse
+import csv
 import json
-import re
+import math
+import shutil
 import subprocess
 import sys
 import tempfile
+from collections import Counter, defaultdict
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any
 
 import matplotlib
+
 matplotlib.use("Agg")
-import matplotlib.patches as mpatches
+
+import matplotlib.patches as patches
 import matplotlib.pyplot as plt
-import matplotlib.ticker as mticker
 import numpy as np
-import pandas as pd
+from matplotlib.path import Path as MplPath
 from PIL import Image
 from pptx import Presentation
 from pptx.dml.color import RGBColor
 from pptx.enum.shapes import MSO_SHAPE
 from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
-from pptx.oxml import parse_xml
-from pptx.oxml.ns import nsdecls, qn
 from pptx.util import Inches, Pt
 
 from src.config import DOCS_DIR, OUTPUTS_DIR, PROJECT_ROOT
 
-# Paleta ejecutiva "Centro de Operaciones de Riesgo" (Bancolombia)
-BG_CARBON = RGBColor(0x0E, 0x13, 0x1B)
-BG_NAVY_DEEP = RGBColor(0x0B, 0x11, 0x1A)
-BG_NAVY = RGBColor(0x13, 0x1E, 0x2E)
-BG_SURFACE = RGBColor(0x19, 0x26, 0x3A)
-HAIRLINE = RGBColor(0x23, 0x33, 0x4A)
+plt.rcParams.update(
+    {
+        "font.family": "sans-serif",
+        "font.sans-serif": ["Segoe UI", "DejaVu Sans"],
+        "axes.unicode_minus": False,
+    }
+)
 
-YELLOW = RGBColor(0xFD, 0xDA, 0x24)
-EMERALD = RGBColor(0x00, 0xD1, 0x8F)
-ALERT_RED = RGBColor(0xFF, 0x4D, 0x5E)
+# ---------------------------------------------------------------------------
+# Paleta y tipografía ejecutiva "Operación Centinela"
+# ---------------------------------------------------------------------------
 
-TEXT_WHITE = RGBColor(0xF8, 0xFA, 0xFC)
-TEXT_LIGHT = RGBColor(0xCB, 0xD5, 0xE1)
-TEXT_MUTED = RGBColor(0x94, 0xA3, 0xB8)
+FONT_DISPLAY = "Bahnschrift"
+FONT_BODY = "Segoe UI"
+FONT_MONO = "Consolas"
 
-TINT_EMERALD = RGBColor(0x0F, 0x2A, 0x28)
-TINT_RED = RGBColor(0x2B, 0x16, 0x20)
-TINT_YELLOW = RGBColor(0x2A, 0x25, 0x15)
-TINT_CONCLUSION = RGBColor(0x14, 0x24, 0x38)
+SLIDE_W = 13.333
+SLIDE_H = 7.500
 
-HEX_CARBON = "#0E131B"
-HEX_NAVY = "#131E2E"
-HEX_SURFACE = "#19263A"
-HEX_TRACK = "#223044"
-HEX_GRID = "#24354C"
-HEX_SPINE = "#334763"
+# Colores RGB (ppt + hex exactos para integración sin costuras con matplotlib/GIF)
+HEX_COVER = "#090D14"
+HEX_PAPER = "#F6F5F0"
+HEX_NAVY = "#0A1322"
+HEX_WAR = "#0B0F17"
+HEX_FOOT = "#0B111A"
+HEX_PANEL_DARK = "#111824"
+
+RGB_COVER = RGBColor(0x09, 0x0D, 0x14)
+RGB_PAPER = RGBColor(0xF6, 0xF5, 0xF0)
+RGB_NAVY = RGBColor(0x0A, 0x13, 0x22)
+RGB_WAR = RGBColor(0x0B, 0x0F, 0x17)
+RGB_FOOT = RGBColor(0x0B, 0x11, 0x1A)
+RGB_PANEL_DARK = RGBColor(0x11, 0x18, 0x24)
+
 HEX_YELLOW = "#FDDA24"
-HEX_EMERALD = "#00D18F"
-HEX_RED = "#FF4D5E"
-HEX_TEXT = "#F8FAFC"
-HEX_TEXT_LIGHT = "#CBD5E1"
-HEX_MUTED = "#94A3B8"
-HEX_BAR_GRAY_1 = "#475569"
-HEX_BAR_GRAY_2 = "#64748B"
-HEX_BAR_GRAY_3 = "#94A3B8"
+HEX_GOLD_INK = "#B47A00"
+HEX_EMERALD = "#10B981"
+HEX_EMERALD_DARK = "#059669"
+HEX_RED = "#EF4444"
+HEX_SKY = "#38BDF8"
+HEX_SKY_DARK = "#0284C7"
+
+RGB_YELLOW = RGBColor(0xFD, 0xDA, 0x24)
+RGB_GOLD_INK = RGBColor(0xB4, 0x7A, 0x00)
+RGB_EMERALD = RGBColor(0x10, 0xB9, 0x81)
+RGB_EMERALD_DARK = RGBColor(0x05, 0x96, 0x69)
+RGB_RED = RGBColor(0xEF, 0x44, 0x44)
+RGB_SKY = RGBColor(0x38, 0xBD, 0xF8)
+
+RGB_WHITE = RGBColor(0xF8, 0xFA, 0xFC)
+RGB_MUTED = RGBColor(0x94, 0xA3, 0xB8)
+RGB_DIM = RGBColor(0x64, 0x74, 0x8B)
+RGB_DARK = RGBColor(0x0F, 0x17, 0x2A)
+RGB_SLATE = RGBColor(0x47, 0x55, 0x69)
+RGB_RULE_DARK = RGBColor(0x1E, 0x29, 0x3B)
+RGB_RULE_LIGHT = RGBColor(0xD6, 0xD3, 0xCD)
 
 
-class _SeqCounter:
-    """Generador determinístico de secuencia por diapositiva para tags de animación."""
+# ---------------------------------------------------------------------------
+# Utilidades de formato numérico (estilo ejecutivo español)
+# ---------------------------------------------------------------------------
 
-    def __init__(self) -> None:
-        self._n = 0
-
-    def tag(self, group: str, step: int, effect: str, delay_ms: int = 0) -> str:
-        """Retorna un identificador único `anim|<grupo>|<paso>|<efecto>|<delay_ms>|<seq>`."""
-        self._n += 1
-        return f"anim|{group}|{step:02d}|{effect}|{delay_ms}|{self._n:03d}"
+def _fmt_int(value: int | float) -> str:
+    return f"{int(round(value)):,}".replace(",", ".")
 
 
-def _disable_shadow(shape: Any) -> Any:
-    """Elimina por completo las sombras heredadas de tema en PowerPoint."""
-    shape.shadow.inherit = False
-    el = shape._element
-    style = el.find(qn("p:style"))
-    if style is not None:
-        eff_ref = style.find(qn("a:effectRef"))
-        if eff_ref is not None:
-            eff_ref.set("idx", "0")
-    sp_pr = el.spPr
-    for old_eff in sp_pr.findall(qn("a:effectLst")):
-        sp_pr.remove(old_eff)
-    sp_pr.append(parse_xml(f"<a:effectLst {nsdecls('a')}/>"))
-    return shape
+def _fmt_dec(value: float, decimals: int = 1) -> str:
+    formatted = f"{value:,.{decimals}f}"
+    return formatted.replace(",", "X").replace(".", ",").replace("X", ".")
 
 
-def _corner_radius(width: float, height: float, target_in: float = 0.14) -> float:
-    """Convierte un radio físico en pulgadas a ajuste proporcional uniforme para tarjetería Bento."""
-    return min(0.5, target_in / max(min(width, height), 0.1))
+def _fmt_pct(ratio: float, decimals: int = 1, is_fraction: bool = True) -> str:
+    val = ratio * 100.0 if is_fraction else ratio
+    return f"{_fmt_dec(val, decimals)} %"
 
 
-def _apply_soft_shadow(
-    shape: Any,
-    blur_pt: float = 14.0,
-    dist_pt: float = 3.0,
-    alpha_pct: float = 8.0,
-) -> Any:
-    """Aplica elevación difusa estilo Figma en OpenXML sin sombras duras de Office."""
-    _disable_shadow(shape)
-    sp_pr = shape._element.spPr
-    for old_eff in sp_pr.findall(qn("a:effectLst")):
-        sp_pr.remove(old_eff)
-    blur_emu = int(round(blur_pt * 12700))
-    dist_emu = int(round(dist_pt * 12700))
-    alpha_val = int(round(alpha_pct * 1000))
-    sp_pr.append(
-        parse_xml(
-            f'<a:effectLst {nsdecls("a")}>'
-            f'  <a:outerShdw blurRad="{blur_emu}" dist="{dist_emu}" dir="5400000" algn="ctr" rotWithShape="0">'
-            f'    <a:srgbClr val="1C1A18"><a:alpha val="{alpha_val}"/></a:srgbClr>'
-            f"  </a:outerShdw>"
-            f"</a:effectLst>"
-        )
+def _fmt_bill_cop(value: float) -> str:
+    """Formatea valores en billones españoles (10^12) o miles de millones."""
+    if abs(value) >= 1e12:
+        return f"${_fmt_dec(value / 1e12, 2)} bill."
+    if abs(value) >= 1e9:
+        return f"${_fmt_dec(value / 1e9, 2)} mil M"
+    return f"${_fmt_dec(value / 1e6, 1)} M"
+
+
+# ---------------------------------------------------------------------------
+# Carga consolidada y verificada de insumos reales
+# ---------------------------------------------------------------------------
+
+def _load_inputs(docs_dir: Path, outputs_dir: Path) -> dict[str, Any]:
+    """Carga JSONs y CSVs del pipeline para alimentar gráficos y diapositivas."""
+    audit = json.loads((docs_dir / "audit_summary.json").read_text(encoding="utf-8"))
+    recon = json.loads((docs_dir / "reconciliation_report.json").read_text(encoding="utf-8"))
+    model = json.loads((docs_dir / "model_evaluation.json").read_text(encoding="utf-8"))
+    bench = json.loads((docs_dir / "pipeline_benchmark.json").read_text(encoding="utf-8"))
+
+    with (outputs_dir / "resultado_priorizacion.csv").open(encoding="utf-8", newline="") as fh:
+        priorizacion_rows = list(csv.DictReader(fh))
+
+    with (outputs_dir / "facturas_sin_orden.csv").open(encoding="utf-8", newline="") as fh:
+        orphan_rows = list(csv.DictReader(fh))
+
+    tier_counts = Counter(r["nivel_prioridad"] for r in priorizacion_rows)
+    focus_rows = [r for r in priorizacion_rows if r["nivel_prioridad"] in ("CRITICA", "ALTA")]
+    focus_reasons = Counter(r["razon_principal"] for r in focus_rows)
+    focus_moneda_cnt = Counter(r["moneda"] for r in focus_rows)
+    focus_moneda_sum: dict[str, float] = defaultdict(float)
+    for row in focus_rows:
+        focus_moneda_sum[row["moneda"]] += float(row["valor_pedido_total"])
+
+    by_id = {r["id_orden"]: r for r in priorizacion_rows}
+    cases = {
+        oid: by_id[oid]
+        for oid in ("OC00021826", "OC00047048", "OC00000334")
+        if oid in by_id
+    }
+
+    orphan_sum = sum(float(r["valor_factura"]) for r in orphan_rows)
+    orphan_descuadres = sum(
+        1 for r in orphan_rows if str(r["flag_descuadre_contable"]).strip().lower() in ("1", "true")
     )
-    return shape
+
+    mov_fact = recon["reconciliation"].get("checks", [])
+    descuadre_count = sum(
+        row["n_facturas"]
+        for row in audit["reconciliations_and_cardinality"]["movimientos_vs_facturas"]
+        if (row["estado_factura"] == "ANULADA" and row["net_eq_valor_factura"] > 0)
+        or (row["estado_factura"] in ("PAGADA", "REGISTRADA") and row["net_eq_zero"] > 0)
+    )
+
+    return {
+        "audit": audit,
+        "recon": recon,
+        "model": model,
+        "bench": bench,
+        "tier_counts": dict(tier_counts),
+        "n_focus": len(focus_rows),
+        "n_cierre": len(priorizacion_rows),
+        "focus_reasons": dict(focus_reasons),
+        "focus_moneda_cnt": dict(focus_moneda_cnt),
+        "focus_moneda_sum": dict(focus_moneda_sum),
+        "orphan_count": len(orphan_rows),
+        "orphan_sum": orphan_sum,
+        "orphan_descuadres": orphan_descuadres,
+        "descuadre_count": descuadre_count,
+        "recon_checks": mov_fact,
+        "cases": cases,
+    }
 
 
-def _set_linear_gradient(
-    shape: Any,
-    start_rgb: RGBColor,
-    end_rgb: RGBColor,
-    angle_deg: float = 135.0,
-) -> Any:
-    """Configura un relleno degradado lineal sutil usando la API nativa de python-pptx."""
-    fill = shape.fill
-    fill.gradient()
-    fill.gradient_angle = angle_deg
-    fill.gradient_stops[0].position = 0.0
-    fill.gradient_stops[0].color.rgb = start_rgb
-    fill.gradient_stops[1].position = 1.0
-    fill.gradient_stops[1].color.rgb = end_rgb
-    return shape
+# ---------------------------------------------------------------------------
+# Helpers de rasterizado seguro y exportación GIF sin bucle infinito
+# ---------------------------------------------------------------------------
+
+def _ease_out_cubic(t: float) -> float:
+    return 1.0 - pow(1.0 - max(0.0, min(1.0, t)), 3)
 
 
-def _set_slide_bg(slide: Any, color: RGBColor) -> None:
-    """Fija el color sólido del fondo de diapositiva sin bordes blancos."""
+def _fig_to_image(fig: plt.Figure, dpi: int) -> Image.Image:
+    fig.canvas.draw()
+    w, h = fig.canvas.get_width_height()
+    buf = np.frombuffer(fig.canvas.buffer_rgba(), dtype=np.uint8).reshape(h, w, 4)
+    return Image.fromarray(buf, mode="RGBA").convert("RGB")
+
+
+def _save_animated_gif(
+    frames: list[Image.Image],
+    gif_path: Path,
+    frame_ms: int = 40,
+    hold_ms: int = 1600,
+) -> None:
+    """Guarda GIF sin extensión NETSCAPE2.0 (una sola reproducción) con paleta MEDIANCUT fiel."""
+    if not frames:
+        raise ValueError("La lista de fotogramas para el GIF no puede estar vacía.")
+    ordered = [frames[-1].copy(), *frames]
+    quantized = [
+        img.quantize(colors=256, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE)
+        for img in ordered
+    ]
+    durations = [20] + [frame_ms] * (len(quantized) - 2) + [hold_ms]
+    quantized[0].save(
+        gif_path,
+        format="GIF",
+        save_all=True,
+        append_images=quantized[1:],
+        duration=durations,
+        disposal=2,
+        optimize=True,
+    )
+
+
+# ---------------------------------------------------------------------------
+# Figura 0 — Radar Polar Cinematográfico de Detección (Diapositiva 1)
+# ---------------------------------------------------------------------------
+
+def _render_fig0_frame(data: dict[str, Any], progress: float, dpi: int) -> Image.Image:
+    ease = _ease_out_cubic(progress)
+    fig = plt.figure(figsize=(6.15, 6.70), dpi=dpi, facecolor=HEX_COVER)
+    ax = fig.add_axes([0.02, 0.02, 0.96, 0.96], facecolor=HEX_COVER)
+    ax.set_xlim(-1.18, 1.18)
+    ax.set_ylim(-1.26, 1.22)
+    ax.set_aspect("equal")
+    ax.axis("off")
+
+    # Anillos concéntricos y ejes de coordenadas de sala de control
+    for r in (0.30, 0.50, 0.72, 0.94):
+        ring = patches.Circle((0, 0), r, fill=False, edgecolor="#162133", lw=0.95)
+        ax.add_patch(ring)
+    for angle_deg in range(0, 360, 45):
+        rad = math.radians(angle_deg)
+        ax.plot(
+            [0.30 * math.cos(rad), 0.95 * math.cos(rad)],
+            [0.30 * math.sin(rad), 0.95 * math.sin(rad)],
+            color="#131C2B",
+            lw=0.75,
+        )
+
+    # Pista exterior gris y arco esmeralda creciente (0 -> 100 % captura severa)
+    outer_bg = patches.Arc((0, 0), 2.04, 2.04, theta1=0, theta2=360, edgecolor="#172233", lw=5.5)
+    ax.add_patch(outer_bg)
+    sweep_deg = 360.0 * ease
+    if sweep_deg > 1.0:
+        n_seg = max(8, int(sweep_deg / 3))
+        th = np.linspace(math.pi / 2, math.pi / 2 - math.radians(sweep_deg), n_seg)
+        ax.plot(1.02 * np.cos(th), 1.02 * np.sin(th), color=HEX_EMERALD, lw=5.5, solid_capstyle="round")
+
+    # Cuña sectorial del 8,2 % de foco (29.4 grados centrados en 38 deg NE)
+    sector_start = 23.3
+    sector_span = 29.4
+    revealed_span = sector_span * min(1.0, ease * 1.15)
+    if revealed_span > 0.5:
+        wedge = patches.Wedge(
+            (0, 0),
+            0.94,
+            sector_start,
+            sector_start + revealed_span,
+            width=0.64,
+            facecolor=HEX_YELLOW,
+            alpha=0.11 * min(1.0, ease * 1.2),
+            edgecolor=HEX_YELLOW,
+            lw=1.3,
+        )
+        ax.add_patch(wedge)
+        for deg in (sector_start, sector_start + revealed_span):
+            rad = math.radians(deg)
+            ax.plot(
+                [0.30 * math.cos(rad), 0.96 * math.cos(rad)],
+                [0.30 * math.sin(rad), 0.96 * math.sin(rad)],
+                color=HEX_YELLOW,
+                lw=1.25,
+                alpha=0.80,
+            )
+
+    # Nube determinística representativa de las 27.184 órdenes
+    rng = np.random.default_rng(2027)
+    n_bg = 245
+    ang_bg = rng.uniform(0, 2 * np.pi, n_bg)
+    rad_bg = rng.uniform(0.34, 0.91, n_bg)
+    # Excluir ángulos que caen en el haz principal para mayor nitidez
+    in_beam = ((np.degrees(ang_bg) % 360) >= sector_start - 2) & (
+        (np.degrees(ang_bg) % 360) <= sector_start + sector_span + 2
+    )
+    ang_bg = ang_bg[~in_beam]
+    rad_bg = rad_bg[~in_beam]
+    ax.scatter(
+        rad_bg * np.cos(ang_bg),
+        rad_bg * np.sin(ang_bg),
+        s=14,
+        color="#2A394D",
+        alpha=0.65 * ease,
+        edgecolors="none",
+        zorder=3,
+    )
+
+    # Nodos iluminados dentro del haz de 8,2 % (19 amarillos ALTA + 4 rojos CRÍTICA)
+    n_alta = 19
+    ang_alta = np.radians(np.linspace(sector_start + 3.0, sector_start + sector_span - 3.0, n_alta))
+    rad_alta = rng.uniform(0.38, 0.89, n_alta)
+    show_a = max(0, int(round(n_alta * min(1.0, max(0.0, (ease - 0.15) / 0.75)))))
+    if show_a > 0:
+        xa = rad_alta[:show_a] * np.cos(ang_alta[:show_a])
+        ya = rad_alta[:show_a] * np.sin(ang_alta[:show_a])
+        ax.scatter(xa, ya, s=70, color=HEX_YELLOW, alpha=0.18, edgecolors="none", zorder=4)
+        ax.scatter(xa, ya, s=26, color=HEX_YELLOW, alpha=0.95, edgecolors="none", zorder=5)
+
+    crit_pts = [(0.52, 31.0), (0.67, 42.5), (0.78, 35.5), (0.86, 46.5)]
+    show_c = max(0, int(round(len(crit_pts) * min(1.0, max(0.0, (ease - 0.35) / 0.55)))))
+    for r_c, deg_c in crit_pts[:show_c]:
+        rc = math.radians(deg_c)
+        xc, yc = r_c * math.cos(rc), r_c * math.sin(rc)
+        ax.scatter([xc], [yc], s=190, color=HEX_RED, alpha=0.22, edgecolors="none", zorder=5)
+        ax.scatter([xc], [yc], s=48, color=HEX_RED, edgecolors="#F8FAFC", linewidths=0.9, zorder=6)
+
+    # Núcleo central oscuro con lectura de precisión del haz
+    core = patches.Circle((0, 0), 0.28, facecolor=HEX_COVER, edgecolor="#1E293B", lw=1.4, zorder=7)
+    ax.add_patch(core)
+    pct_val = 8.2 * ease
+    ax.text(
+        0,
+        0.045,
+        f"{_fmt_dec(pct_val, 1)} %",
+        ha="center",
+        va="center",
+        color=HEX_YELLOW,
+        fontsize=20,
+        fontweight="bold",
+        fontfamily=FONT_DISPLAY,
+        zorder=8,
+    )
+    ax.text(
+        0,
+        -0.09,
+        f"{_fmt_int(round(data['n_focus'] * ease))} OC EN FOCO",
+        ha="center",
+        va="center",
+        color="#CBD5E1",
+        fontsize=7.8,
+        fontweight="bold",
+        zorder=8,
+    )
+
+    # Etiquetas de contexto arriba y abajo del radar
+    ax.text(
+        0,
+        1.14,
+        "TOP 10 % OOT · 100,0 % CAPTURA SEVERA",
+        ha="center",
+        va="center",
+        color=HEX_EMERALD,
+        fontsize=9.5,
+        fontweight="bold",
+        alpha=min(1.0, ease * 1.4),
+    )
+    n_crit = data["tier_counts"].get("CRITICA", 337)
+    n_alta_cnt = data["tier_counts"].get("ALTA", 1881)
+    n_rest = data["n_cierre"] - data["n_focus"]
+    ax.text(
+        -0.78,
+        -1.16,
+        f"● {_fmt_int(n_crit)} Crítica",
+        ha="left",
+        va="center",
+        color=HEX_RED,
+        fontsize=9.0,
+        fontweight="bold",
+        alpha=min(1.0, ease * 1.3),
+    )
+    ax.text(
+        -0.16,
+        -1.16,
+        f"● {_fmt_int(n_alta_cnt)} Alta",
+        ha="left",
+        va="center",
+        color=HEX_YELLOW,
+        fontsize=9.0,
+        fontweight="bold",
+        alpha=min(1.0, ease * 1.3),
+    )
+    ax.text(
+        0.36,
+        -1.16,
+        f"● {_fmt_int(n_rest)} Media/Baja",
+        ha="left",
+        va="center",
+        color="#64748B",
+        fontsize=9.0,
+        alpha=min(1.0, ease * 1.3),
+    )
+
+    img = _fig_to_image(fig, dpi=dpi)
+    plt.close(fig)
+    return img
+
+
+def _generate_fig0_cover_radar(
+    data: dict[str, Any],
+    figures_dir: Path,
+    animated: bool,
+) -> tuple[Path, Path | None]:
+    png_path = figures_dir / "fig0_cover_radar.png"
+    _render_fig0_frame(data, progress=1.0, dpi=350).save(png_path)
+    gif_path: Path | None = None
+    if animated:
+        gif_path = figures_dir / "fig0_cover_radar.gif"
+        n_frames = 34
+        frames = [
+            _render_fig0_frame(data, progress=(idx / (n_frames - 1)), dpi=150)
+            for idx in range(n_frames)
+        ]
+        _save_animated_gif(frames, gif_path, frame_ms=40, hold_ms=1600)
+    return png_path, gif_path
+
+
+# ---------------------------------------------------------------------------
+# Figura 1 — Diagrama Sankey / Río de Arquitectura de Datos (Diapositiva 2)
+# ---------------------------------------------------------------------------
+
+def _draw_bezier_ribbon(
+    ax: plt.Axes,
+    x0: float,
+    x1: float,
+    y0_bot: float,
+    y0_top: float,
+    y1_bot: float,
+    y1_top: float,
+    color: str,
+    alpha: float = 0.24,
+    zorder: int = 2,
+) -> None:
+    xm = (x0 + x1) * 0.5
+    verts = [
+        (x0, y0_top),
+        (xm, y0_top),
+        (xm, y1_top),
+        (x1, y1_top),
+        (x1, y1_bot),
+        (xm, y1_bot),
+        (xm, y0_bot),
+        (x0, y0_bot),
+        (x0, y0_top),
+    ]
+    codes = [
+        MplPath.MOVETO,
+        MplPath.CURVE4,
+        MplPath.CURVE4,
+        MplPath.CURVE4,
+        MplPath.LINETO,
+        MplPath.CURVE4,
+        MplPath.CURVE4,
+        MplPath.CURVE4,
+        MplPath.CLOSEPOLY,
+    ]
+    patch = patches.PathPatch(MplPath(verts, codes), facecolor=color, edgecolor="none", alpha=alpha, zorder=zorder)
+    ax.add_patch(patch)
+
+
+def _generate_fig1_architecture_sankey(data: dict[str, Any], figures_dir: Path) -> Path:
+    """Dibuja el flujo arquitectónico real desde 10 fuentes CSV hasta el sello 0,0."""
+    fig = plt.figure(figsize=(12.10, 4.35), dpi=350, facecolor=HEX_PAPER)
+    ax = fig.add_axes([0.008, 0.02, 0.984, 0.96], facecolor=HEX_PAPER)
+    ax.set_xlim(0, 100)
+    ax.set_ylim(0, 100)
+    ax.axis("off")
+
+    rc = data["audit"]["row_counts"]
+    recon_sum = data["recon"]["reconciliation"]["summary"]
+
+    # Encabezados de etapas arquitectónicas
+    stage_titles = [
+        (10.0, "1 · 10 FUENTES CRUDAS\n1.320.698 filas"),
+        (36.0, "2 · LIMPIEZA Y LLAVES\nTRIM · PK · Antifuga"),
+        (60.5, "3 · PREAGREGACIÓN SQL\nDuckDB · 3,9 s"),
+        (88.5, "4 · SALIDA Y SELLO 0,0\n8/8 controles OK"),
+    ]
+    for sx, stitle in stage_titles:
+        ax.text(
+            sx,
+            95.5,
+            stitle,
+            ha="center",
+            va="top",
+            color="#475569",
+            fontsize=8.6,
+            fontweight="bold",
+            linespacing=1.25,
+        )
+
+    # Columna 1: bloques proporcionales de las 10 fuentes (agrupadas limpiamente en 6 bloques visibles)
+    blocks = [
+        ("posiciones_orden", rc["posiciones_orden"], 16.5, "#1E293B"),
+        ("recepciones", rc["recepciones"], 15.8, "#334155"),
+        ("ordenes_compra", rc["ordenes_compra"], 11.2, "#0F172A"),
+        ("detalle_facturas", rc["detalle_facturas"], 10.2, "#0284C7"),
+        ("incidencias_históricas", rc["incidencias_historicas"], 9.8, "#475569"),
+        (
+            "facturas + mov. + 3 maestros",
+            rc["facturas"] + rc["movimientos_contables"] + rc["proveedores"] + rc["usuarios_areas"] + rc["catalogo_cuentas"],
+            12.2,
+            "#64748B",
+        ),
+    ]
+    y_cursor = 84.5
+    gap = 1.6
+    source_spans: list[tuple[float, float, str]] = []
+    for name, count, height, col in blocks:
+        y_bot = y_cursor - height
+        rect = patches.FancyBboxPatch(
+            (1.2, y_bot),
+            17.5,
+            height,
+            boxstyle="round,pad=0.0,rounding_size=0.45",
+            facecolor=col,
+            edgecolor="none",
+            zorder=4,
+        )
+        ax.add_patch(rect)
+        ax.text(
+            2.1,
+            (y_bot + y_cursor) * 0.5,
+            f"{name}\n{_fmt_int(count)}",
+            ha="left",
+            va="center",
+            color="#F8FAFC",
+            fontsize=7.6 if height > 10.5 else 7.2,
+            fontweight="bold",
+            linespacing=1.12,
+            zorder=5,
+        )
+        source_spans.append((y_bot, y_cursor, col))
+        y_cursor = y_bot - gap
+
+    # Columna 2: Bloque unificado de Limpieza & Llaves (y = 24..83)
+    x2_l, x2_r = 34.0, 41.4
+    clean_bot, clean_top = 24.0, 83.0
+    rect_clean = patches.FancyBboxPatch(
+        (x2_l, clean_bot),
+        x2_r - x2_l,
+        clean_top - clean_bot,
+        boxstyle="round,pad=0.0,rounding_size=0.7",
+        facecolor="#0F172A",
+        edgecolor="none",
+        zorder=4,
+    )
+    ax.add_patch(rect_clean)
+    ax.text(
+        (x2_l + x2_r) * 0.5,
+        53.5,
+        "LLAVES\nLIMPIAS\n\nTRIM(UPPER)\nDECIMAL(38,4)\n0 % fuga",
+        ha="center",
+        va="center",
+        color="#F8FAFC",
+        fontsize=7.9,
+        fontweight="bold",
+        linespacing=1.22,
+        zorder=5,
+    )
+
+    # Flujos 1 -> 2 proporcionales
+    clean_span = clean_top - clean_bot
+    total_h = sum(h for _, _, h, _ in blocks)
+    cy = clean_top
+    for y0_b, y0_t, col in source_spans:
+        h_frac = ((y0_t - y0_b) / total_h) * clean_span
+        _draw_bezier_ribbon(ax, 18.7, x2_l, y0_b, y0_t, cy - h_frac, cy, col, alpha=0.22)
+        cy -= h_frac
+
+    # Desvío explícito de deduplicación PK (-1.051) y conservación de detalle_facturas (18.243)
+    _draw_bezier_ribbon(ax, 27.5, 34.5, 25.0, 27.5, 8.5, 11.8, HEX_RED, alpha=0.45, zorder=3)
+    ax.text(
+        26.5,
+        12.5,
+        "-1.051 dup. PK exactos\n(prov 1 · pos 250 · rec 300 · inc 500)",
+        ha="center",
+        va="top",
+        color="#B91C1C",
+        fontsize=7.3,
+        fontweight="bold",
+        linespacing=1.18,
+    )
+    ax.text(
+        26.3,
+        49.2,
+        "18.243 líneas idénticas\nen detalle_facturas (NO dedup.)",
+        ha="center",
+        va="center",
+        color="#0369A1",
+        fontsize=6.9,
+        fontweight="bold",
+        bbox={"boxstyle": "round,pad=0.26", "facecolor": "#E0F2FE", "edgecolor": "#7DD3FC", "lw": 0.8},
+        zorder=6,
+    )
+
+    # Columna 3: Preagregación CTE DuckDB -> ABT (arriba) vs Facturas Sin OC (abajo)
+    x3_l, x3_r = 55.5, 66.5
+    abt_bot, abt_top = 34.0, 83.0
+    orp_bot, orp_top = 11.5, 25.5
+
+    _draw_bezier_ribbon(ax, x2_r, x3_l, 33.5, 83.0, abt_bot, abt_top, "#0F172A", alpha=0.24)
+    _draw_bezier_ribbon(ax, x2_r, x3_l, 24.0, 33.5, orp_bot, orp_top, HEX_GOLD_INK, alpha=0.35)
+
+    rect_abt = patches.FancyBboxPatch(
+        (x3_l, abt_bot),
+        x3_r - x3_l,
+        abt_top - abt_bot,
+        boxstyle="round,pad=0.0,rounding_size=0.8",
+        facecolor="#0A1322",
+        edgecolor="none",
+        zorder=4,
+    )
+    ax.add_patch(rect_abt)
+    ax.text(
+        (x3_l + x3_r) * 0.5,
+        58.5,
+        f"ABT ÚNICA\n{_fmt_int(recon_sum['abt_rows'])}\n× {recon_sum['abt_columns']} cols\n\n"
+        f"{_fmt_int(recon_sum['cohorte_historico_ene_sep'])} hist.\n"
+        f"{_fmt_int(recon_sum['cohorte_cierre_oct_nov'])} cierre",
+        ha="center",
+        va="center",
+        color="#F8FAFC",
+        fontsize=8.2,
+        fontweight="bold",
+        linespacing=1.22,
+        zorder=5,
+    )
+
+    rect_orp = patches.FancyBboxPatch(
+        (x3_l, orp_bot),
+        x3_r - x3_l,
+        orp_top - orp_bot,
+        boxstyle="round,pad=0.0,rounding_size=0.6",
+        facecolor="#FEF3C7",
+        edgecolor=HEX_GOLD_INK,
+        lw=1.3,
+        zorder=4,
+    )
+    ax.add_patch(rect_orp)
+    ax.text(
+        (x3_l + x3_r) * 0.5,
+        (orp_bot + orp_top) * 0.5,
+        f"SIN OC AISLADAS\n{_fmt_int(data['orphan_count'])} facturas",
+        ha="center",
+        va="center",
+        color="#92400E",
+        fontsize=7.6,
+        fontweight="bold",
+        linespacing=1.18,
+        zorder=5,
+    )
+
+    # Columna 4: Flujo hacia Sello Contable 0,0 (esmeralda) y tabla auxiliar (ámbar)
+    x4_l, x4_r = 78.5, 98.8
+    seal_bot, seal_top = 34.0, 83.0
+    _draw_bezier_ribbon(ax, x3_r, x4_l, abt_bot, abt_top, seal_bot, seal_top, HEX_EMERALD_DARK, alpha=0.28)
+    _draw_bezier_ribbon(ax, x3_r, x4_l, orp_bot, orp_top, 11.5, 25.5, HEX_GOLD_INK, alpha=0.22)
+
+    rect_seal = patches.FancyBboxPatch(
+        (x4_l, seal_bot),
+        x4_r - x4_l,
+        seal_top - seal_bot,
+        boxstyle="round,pad=0.0,rounding_size=0.9",
+        facecolor="#ECFDF5",
+        edgecolor=HEX_EMERALD_DARK,
+        lw=1.8,
+        zorder=4,
+    )
+    ax.add_patch(rect_seal)
+
+    ax.text(
+        (x4_l + x4_r) * 0.5,
+        77.5,
+        "DIFF EXACTA = 0,0",
+        ha="center",
+        va="center",
+        color=HEX_EMERALD_DARK,
+        fontsize=9.2,
+        fontweight="bold",
+        fontfamily=FONT_DISPLAY,
+        zorder=5,
+    )
+    checks_summary = [
+        ("Grano único OC", "150.000 = 150.000"),
+        ("Valor pedido*", "$79,38 bill. (diff 0,0)"),
+        ("Cant. ped./rec.", "9,78M / 7,64M (diff 0,0)"),
+        ("Facturación*", "$14,30 bill. (diff 0,0)"),
+        ("Movimientos*", "$13,67 bill. (diff 0,0)"),
+        ("Esquema antifuga", "0 col. prohibidas"),
+    ]
+    cy_lbl = 69.5
+    for k_lbl, v_lbl in checks_summary:
+        ax.scatter([x4_l + 1.3], [cy_lbl], s=18, color=HEX_EMERALD_DARK, edgecolors="none", zorder=5)
+        ax.text(
+            x4_l + 2.2,
+            cy_lbl,
+            f"{k_lbl}:",
+            ha="left",
+            va="center",
+            color="#065F46",
+            fontsize=7.6,
+            fontweight="bold",
+            zorder=5,
+        )
+        ax.text(
+            x4_r - 1.0,
+            cy_lbl,
+            v_lbl,
+            ha="right",
+            va="center",
+            color="#0F172A",
+            fontsize=7.5,
+            zorder=5,
+        )
+        cy_lbl -= 6.2
+
+    # Auxiliar derecho abajo
+    rect_aux = patches.FancyBboxPatch(
+        (x4_l, 11.5),
+        x4_r - x4_l,
+        14.0,
+        boxstyle="round,pad=0.0,rounding_size=0.6",
+        facecolor="#FFFBEB",
+        edgecolor="#D97706",
+        lw=1.1,
+        zorder=4,
+    )
+    ax.add_patch(rect_aux)
+    ax.text(
+        (x4_l + x4_r) * 0.5,
+        18.5,
+        f"{_fmt_bill_cop(data['orphan_sum'])} COP en {_fmt_int(data['orphan_count'])} facturas sin OC\n"
+        f"{_fmt_int(data['orphan_descuadres'])} descuadres aislados sin distorsionar el ABT",
+        ha="center",
+        va="center",
+        color="#92400E",
+        fontsize=7.4,
+        fontweight="bold",
+        linespacing=1.22,
+        zorder=5,
+    )
+
+    ax.text(
+        98.8,
+        4.0,
+        "*Cifras nominales multi-moneda en pesos/divisas de origen sin conversión FX artificial.",
+        ha="right",
+        va="center",
+        color="#64748B",
+        fontsize=7.3,
+        style="italic",
+    )
+
+    out_path = figures_dir / "fig1_architecture_sankey.png"
+    _fig_to_image(fig, dpi=350).save(out_path)
+    plt.close(fig)
+    return out_path
+
+
+# ---------------------------------------------------------------------------
+# Figura 2 — Inteligencia del Modelo: Puente 10,4x + Calibración (Diapositiva 3)
+# ---------------------------------------------------------------------------
+
+def _render_fig2_frame(data: dict[str, Any], progress: float, dpi: int) -> Image.Image:
+    ease = _ease_out_cubic(progress)
+    fig = plt.figure(figsize=(8.12, 5.72), dpi=dpi, facecolor=HEX_NAVY)
+
+    # Panel superior: Comparativa OOT (Captura Severa Alta/Crítica @10% + P@10% + ROC-AUC)
+    ax1 = fig.add_axes([0.235, 0.565, 0.725, 0.365], facecolor=HEX_NAVY)
+    mc = data["model"]["oot_validation"]["models_comparison"]
+    model_rows = [
+        ("baseline_riesgo_maestro", "Riesgo maestro", "#64748B"),
+        ("reglas_negocio", "Reglas de negocio", "#38BDF8"),
+        ("logreg_binaria_l2", "LogReg binaria L2", "#38BDF8"),
+        ("logreg_multinomial_4clases", "Multinomial 4 clases", "#38BDF8"),
+        ("hibrido_final", "Híbrido Centinela", HEX_EMERALD),
+    ]
+
+    y_pos = np.arange(len(model_rows))
+    caps = [mc[k]["alta_severity_recall_at_10pct"] * 100.0 for k, _, _ in model_rows]
+    precs = [mc[k]["precision_at_10pct"] * 100.0 for k, _, _ in model_rows]
+    rocs = [mc[k]["roc_auc"] for k, _, _ in model_rows]
+    colors = [c for _, _, c in model_rows]
+
+    ax1.set_xlim(0, 158)
+    ax1.set_ylim(-0.65, len(model_rows) - 0.15)
+    for spine in ("top", "right", "bottom"):
+        ax1.spines[spine].set_visible(False)
+    ax1.spines["left"].set_color("#1E293B")
+    ax1.set_xticks([0, 25, 50, 75, 100])
+    ax1.set_xticklabels(["0 %", "25 %", "50 %", "75 %", "100 %"], color="#64748B", fontsize=8)
+    ax1.xaxis.grid(True, color="#162235", lw=0.8)
+    ax1.set_axisbelow(True)
+    ax1.set_yticks(y_pos)
+    ax1.set_yticklabels([lbl for _, lbl, _ in model_rows], color="#E2E8F0", fontsize=8.8, fontweight="bold")
+    ax1.tick_params(axis="y", length=0, pad=6)
+    ax1.tick_params(axis="x", length=0, pad=3)
+
+    # Barra principal = Captura severa Alta/Crítica @10%
+    cur_caps = [v * ease for v in caps]
+    ax1.barh(y_pos, cur_caps, height=0.52, color=colors, alpha=0.88, edgecolor="none", zorder=3)
+    # Marca secundaria = Precisión @10%
+    cur_precs = [v * ease for v in precs]
+    ax1.scatter(cur_precs, y_pos, s=48, marker="D", color=HEX_YELLOW, edgecolors=HEX_NAVY, linewidths=0.8, zorder=5)
+
+    for idx, (c_val, p_val, roc_val, col) in enumerate(zip(caps, precs, rocs, colors)):
+        ax1.text(
+            118.0,
+            idx,
+            f"{_fmt_dec(c_val * ease, 1)} %",
+            va="center",
+            ha="right",
+            color=HEX_EMERALD if idx == 4 else "#E2E8F0",
+            fontsize=8.5,
+            fontweight="bold" if idx in (0, 4) else "normal",
+        )
+        ax1.text(
+            137.0,
+            idx,
+            f"{_fmt_dec(p_val, 1)} %",
+            va="center",
+            ha="right",
+            color=HEX_YELLOW if idx == 4 else "#94A3B8",
+            fontsize=8.3,
+            fontweight="bold" if idx == 4 else "normal",
+        )
+        ax1.text(
+            156.5,
+            idx,
+            f"{_fmt_dec(roc_val, 3)}",
+            va="center",
+            ha="right",
+            color="#E2E8F0" if idx == 4 else "#94A3B8",
+            fontsize=8.3,
+        )
+
+    ax1.text(0, 4.62, "CAPTURA SEVERA TOP 10 %", color=HEX_YELLOW, fontsize=8.6, fontweight="bold")
+    ax1.scatter([56.0], [4.69], s=36, marker="D", color=HEX_YELLOW, edgecolors="none", clip_on=False, zorder=6)
+    ax1.text(59.0, 4.62, "Precisión @10 %", color=HEX_YELLOW, fontsize=8.3, fontweight="bold")
+    ax1.text(118.0, 4.62, "CAPTURA", ha="right", color="#94A3B8", fontsize=7.9, fontweight="bold")
+    ax1.text(137.0, 4.62, "P@10 %", ha="right", color="#94A3B8", fontsize=7.9, fontweight="bold")
+    ax1.text(156.5, 4.62, "ROC", ha="right", color="#94A3B8", fontsize=7.9, fontweight="bold")
+
+    # Anotación puente 9,6 % -> 100,0 % (10,4x)
+    if ease > 0.35:
+        alpha_br = min(1.0, (ease - 0.35) / 0.55)
+        ax1.annotate(
+            "",
+            xy=(98.5, 3.82),
+            xytext=(10.5, 0.18),
+            arrowprops={
+                "arrowstyle": "->",
+                "color": HEX_YELLOW,
+                "lw": 1.6,
+                "connectionstyle": "arc3,rad=-0.22",
+                "alpha": alpha_br,
+            },
+            zorder=4,
+        )
+        ax1.text(
+            60.0,
+            1.45,
+            "10,4× captura severa",
+            color=HEX_YELLOW,
+            fontsize=8.4,
+            fontweight="bold",
+            alpha=alpha_br,
+            bbox={"boxstyle": "round,pad=0.22", "facecolor": "#0F1D32", "edgecolor": HEX_YELLOW, "lw": 0.9},
+            zorder=6,
+        )
+
+    # Panel inferior: Calibración OOT por Decil D1..D10 + Estallido de Sobrefacturación
+    ax2 = fig.add_axes([0.10, 0.10, 0.815, 0.365], facecolor=HEX_NAVY)
+    deciles = data["model"]["oot_validation"]["calibration_deciles_oot"]
+    x_d = np.array([d["decil"] for d in deciles], dtype=float)
+    prob_d = np.array([d["prob_media"] * 100.0 for d in deciles], dtype=float)
+    real_d = np.array([d["tasa_incidencia_real"] * 100.0 for d in deciles], dtype=float)
+    sobrefac = np.array([d["sobrefacturacion"] for d in deciles], dtype=float)
+    base_rate = data["model"]["oot_validation"]["val_incidence_rate"] * 100.0
+
+    ax2.set_xlim(0.5, 10.6)
+    ax2.set_ylim(0, 52)
+    for spine in ("top", "right"):
+        ax2.spines[spine].set_visible(False)
+    ax2.spines["left"].set_color("#1E293B")
+    ax2.spines["bottom"].set_color("#1E293B")
+    ax2.set_xticks(x_d)
+    ax2.set_xticklabels([f"D{int(d)}" for d in x_d], color="#CBD5E1", fontsize=8.4, fontweight="bold")
+    ax2.set_yticks([0, 15, 30, 45])
+    ax2.set_yticklabels(["0 %", "15 %", "30 %", "45 %"], color="#94A3B8", fontsize=8)
+    ax2.yaxis.grid(True, color="#162235", lw=0.8)
+    ax2.tick_params(axis="both", length=0, pad=4)
+
+    # Eje derecho para conteo absoluto de sobrefacturación
+    ax2_r = ax2.twinx()
+    ax2_r.set_ylim(0, 540)
+    for spine in ("top", "left", "bottom"):
+        ax2_r.spines[spine].set_visible(False)
+    ax2_r.spines["right"].set_color("#3F1D2B")
+    ax2_r.set_yticks([0, 200, 400])
+    ax2_r.set_yticklabels(["0", "200", "400"], color="#F87171", fontsize=7.8)
+    ax2_r.tick_params(axis="y", length=0, pad=4)
+
+    bar_progress = min(1.0, max(0.0, (ease - 0.30) / 0.70))
+    ax2_r.bar(x_d, sobrefac * bar_progress, width=0.46, color=HEX_RED, alpha=0.82, zorder=2)
+
+    # Tasa base OOT (17,68%)
+    ax2.axhline(base_rate, color="#475569", linestyle=":", lw=1.1, zorder=1)
+    ax2.text(1.05, base_rate + 1.6, f"Base OOT {_fmt_dec(base_rate, 1)} %", color="#64748B", fontsize=7.6)
+
+    # Revelado continuo de curva D1 -> D10
+    vis_x = 1.0 + 9.0 * ease
+    mask_pts = x_d <= vis_x + 1e-6
+    n_vis = int(np.sum(mask_pts))
+    if n_vis >= 1:
+        xv = x_d[:n_vis]
+        pv = prob_d[:n_vis]
+        rv = real_d[:n_vis]
+        if n_vis < len(x_d):
+            frac = vis_x - xv[-1]
+            if frac > 0.01:
+                xv = np.append(xv, vis_x)
+                pv = np.append(pv, prob_d[n_vis - 1] + frac * (prob_d[n_vis] - prob_d[n_vis - 1]))
+                rv = np.append(rv, real_d[n_vis - 1] + frac * (real_d[n_vis] - real_d[n_vis - 1]))
+        ax2.fill_between(xv, 0, rv, color=HEX_SKY, alpha=0.11, zorder=2)
+        ax2.plot(xv, rv, color=HEX_SKY, lw=2.5, marker="o", markersize=4.8, zorder=4)
+        ax2.plot(xv, pv, color=HEX_YELLOW, lw=1.9, linestyle="--", zorder=5)
+
+    if bar_progress > 0.45:
+        ax2_r.text(
+            9.52,
+            408 * bar_progress + 14,
+            "398 / 398\n(100 % sobrefac.)",
+            ha="right",
+            va="bottom",
+            color="#FCA5A5",
+            fontsize=7.9,
+            fontweight="bold",
+            alpha=min(1.0, bar_progress * 1.4),
+            zorder=6,
+        )
+
+    ax2.text(0.55, 48.2, "CALIBRACIÓN OOT (D1–D10, n = 2.737/decil)", color="#F8FAFC", fontsize=8.6, fontweight="bold")
+    ax2.plot([6.25, 6.65], [49.0, 49.0], color=HEX_SKY, lw=2.2, clip_on=False)
+    ax2.text(6.78, 48.2, "Real", color="#94A3B8", fontsize=8.0)
+    ax2.plot([7.75, 8.15], [49.0, 49.0], color=HEX_YELLOW, lw=1.9, linestyle="--", clip_on=False)
+    ax2.text(8.28, 48.2, "Predicha", color="#94A3B8", fontsize=8.0)
+
+    img = _fig_to_image(fig, dpi=dpi)
+    plt.close(fig)
+    return img
+
+
+def _generate_fig2_model_intelligence(
+    data: dict[str, Any],
+    figures_dir: Path,
+    animated: bool,
+) -> tuple[Path, Path | None]:
+    png_path = figures_dir / "fig2_model_intelligence.png"
+    _render_fig2_frame(data, progress=1.0, dpi=350).save(png_path)
+    gif_path: Path | None = None
+    if animated:
+        gif_path = figures_dir / "fig2_model_intelligence.gif"
+        n_frames = 34
+        frames = [
+            _render_fig2_frame(data, progress=(idx / (n_frames - 1)), dpi=150)
+            for idx in range(n_frames)
+        ]
+        _save_animated_gif(frames, gif_path, frame_ms=40, hold_ms=1600)
+    return png_path, gif_path
+
+
+# ---------------------------------------------------------------------------
+# Figura 3 — Matriz de Concentración 1.000 Puntos + Causas (Diapositiva 4)
+# ---------------------------------------------------------------------------
+
+def _render_fig3_frame(data: dict[str, Any], progress: float, dpi: int) -> Image.Image:
+    ease = _ease_out_cubic(progress)
+    fig = plt.figure(figsize=(6.30, 4.90), dpi=dpi, facecolor=HEX_WAR)
+
+    # Panel superior: matriz de 1.000 puntos (40 columnas x 25 filas) en orden vertical de izquierda a derecha
+    ax1 = fig.add_axes([0.02, 0.37, 0.96, 0.58], facecolor=HEX_WAR)
+    ax1.set_xlim(-1.2, 40.5)
+    ax1.set_ylim(-2.6, 26.2)
+    ax1.axis("off")
+
+    n_cols, n_rows = 40, 25
+    n_cierre = data["n_cierre"]
+    n_crit = data["tier_counts"].get("CRITICA", 337)
+    n_alta = data["tier_counts"].get("ALTA", 1881)
+    n_media = data["tier_counts"].get("MEDIA", 7173)
+
+    d_crit = round(1000 * n_crit / n_cierre)        # 12 -> ajustar foco exacto 82 puntos (13 + 69)
+    d_focus = round(1000 * (n_crit + n_alta) / n_cierre)  # 82
+    d_crit = max(12, d_crit)
+    if d_crit == 12 and d_focus == 82:
+        d_crit = 13  # 13 crítica (1,24% ≈ 1,3%) + 69 alta (6,92% ≈ 6,9%) = 82 foco (8,16% ≈ 8,2%)
+    d_alta = d_focus - d_crit
+    d_med = round(1000 * n_media / n_cierre)        # 264
+
+    xs, ys, base_cols = [], [], []
+    for idx in range(n_cols * n_rows):
+        col = idx // n_rows
+        row = (n_rows - 1) - (idx % n_rows)  # de arriba hacia abajo dentro de cada columna
+        xs.append(col)
+        ys.append(row)
+        if idx < d_crit:
+            base_cols.append(HEX_RED)
+        elif idx < d_crit + d_alta:
+            base_cols.append(HEX_YELLOW)
+        elif idx < d_crit + d_alta + d_med:
+            base_cols.append("#334155")
+        else:
+            base_cols.append("#182232")
+
+    xs_arr = np.array(xs, dtype=float)
+    ys_arr = np.array(ys, dtype=float)
+
+    # Fondo de ruido (918 puntos media/baja) se atenúa suavemente durante la animación
+    noise_mask = np.arange(1000) >= d_focus
+    noise_alpha = 0.90 - 0.35 * ease
+    noise_colors = [base_cols[i] for i in range(1000) if i >= d_focus]
+    ax1.scatter(xs_arr[noise_mask], ys_arr[noise_mask], s=18, color=noise_colors, alpha=noise_alpha, edgecolors="none", zorder=2)
+
+    # Puntos en foco (82 puntos = 8,2 %) se iluminan secuencialmente
+    show_focus = max(1, int(round(d_focus * min(1.0, ease * 1.15))))
+    crit_idxs = [i for i in range(show_focus) if i < d_crit]
+    alta_idxs = [i for i in range(show_focus) if i >= d_crit]
+
+    if alta_idxs:
+        ax1.scatter(xs_arr[alta_idxs], ys_arr[alta_idxs], s=52, color=HEX_YELLOW, alpha=0.22, edgecolors="none", zorder=3)
+        ax1.scatter(xs_arr[alta_idxs], ys_arr[alta_idxs], s=22, color=HEX_YELLOW, alpha=0.98, edgecolors="none", zorder=4)
+    if crit_idxs:
+        ax1.scatter(xs_arr[crit_idxs], ys_arr[crit_idxs], s=66, color=HEX_RED, alpha=0.28, edgecolors="none", zorder=5)
+        ax1.scatter(xs_arr[crit_idxs], ys_arr[crit_idxs], s=24, color=HEX_RED, alpha=1.0, edgecolors="#F8FAFC", linewidths=0.4, zorder=6)
+
+    # Marco brillante aislando las 4 columnas de foco (8,2 %)
+    box_alpha = min(1.0, max(0.0, (ease - 0.15) / 0.70))
+    focus_rect = patches.FancyBboxPatch(
+        (-0.55, -0.55),
+        4.10,
+        25.1,
+        boxstyle="round,pad=0.0,rounding_size=0.35",
+        fill=False,
+        edgecolor=HEX_YELLOW,
+        lw=1.35,
+        alpha=box_alpha,
+        zorder=7,
+    )
+    ax1.add_patch(focus_rect)
+    ax1.text(
+        -0.55,
+        25.3,
+        f"FOCO 8,2 %  ({_fmt_int(data['n_focus'])} OC)",
+        color=HEX_YELLOW,
+        fontsize=8.3,
+        fontweight="bold",
+        alpha=box_alpha,
+    )
+    ax1.text(
+        39.5,
+        25.3,
+        f"91,8 % ruido operado normal ({_fmt_int(n_cierre - data['n_focus'])} OC)",
+        ha="right",
+        color="#64748B",
+        fontsize=7.9,
+        alpha=box_alpha,
+    )
+
+    # Leyenda inferior con puntos vectoriales de color real
+    ax1.text(-0.55, -1.95, "1 punto ≈ 27 órdenes  ·", color="#94A3B8", fontsize=7.3)
+    ax1.scatter([9.2], [-1.72], s=22, color=HEX_RED, clip_on=False)
+    ax1.text(10.0, -1.95, f"{_fmt_int(n_crit)} Crítica ({d_crit} pts)", color="#FCA5A5", fontsize=7.3, fontweight="bold")
+    ax1.scatter([19.2], [-1.72], s=22, color=HEX_YELLOW, clip_on=False)
+    ax1.text(20.0, -1.95, f"{_fmt_int(n_alta)} Alta ({d_alta} pts)", color=HEX_YELLOW, fontsize=7.3, fontweight="bold")
+    ax1.scatter([28.4], [-1.72], s=22, color="#475569", clip_on=False)
+    ax1.text(29.2, -1.95, f"{_fmt_int(n_media)} Media · {_fmt_int(data['tier_counts'].get('BAJA', 17793))} Baja", color="#64748B", fontsize=7.3)
+
+    # Panel inferior: Composición exacta de las 2.218 órdenes en foco
+    ax2 = fig.add_axes([0.33, 0.08, 0.61, 0.24], facecolor=HEX_WAR)
+    fr = data["focus_reasons"]
+    causes = [
+        ("Descuadre + calidad (127 + 7)", fr.get("DESCUADRE_CONTABLE", 0) + fr.get("ANOMALIA_CALIDAD_DATO", 0), "#38BDF8"),
+        ("Facturado sin recepción", fr.get("FACTURADO_SIN_RECEPCION", 0), HEX_GOLD_INK),
+        ("Sobrefac. + Rec. incompleta", fr.get("SOBREFACTURACION_Y_RECEPCION_INCOMPLETA", 0), HEX_RED),
+        ("Sobrefacturación", fr.get("SOBREFACTURACION", 0), "#F87171"),
+        ("Recepción incompleta", fr.get("RECEPCION_INCOMPLETA", 0), HEX_YELLOW),
+    ]
+    cy = np.arange(len(causes))
+    c_vals = [v * ease for _, v, _ in causes]
+    c_cols = [c for _, _, c in causes]
+
+    ax2.set_xlim(0, 1320)
+    ax2.set_ylim(-0.55, len(causes) - 0.15)
+    for sp in ("top", "right", "bottom"):
+        ax2.spines[sp].set_visible(False)
+    ax2.spines["left"].set_color("#1E293B")
+    ax2.set_xticks([])
+    ax2.set_yticks(cy)
+    ax2.set_yticklabels([lbl for lbl, _, _ in causes], color="#CBD5E1", fontsize=7.6)
+    ax2.tick_params(axis="y", length=0, pad=5)
+
+    ax2.barh(cy, c_vals, height=0.58, color=c_cols, alpha=0.92)
+    for idx, (_, raw_v, _) in enumerate(causes):
+        pct_c = 100.0 * raw_v / data["n_focus"]
+        ax2.text(
+            c_vals[idx] + 22,
+            idx,
+            f"{_fmt_int(round(raw_v * ease))} ({_fmt_dec(pct_c, 1)} %)",
+            va="center",
+            ha="left",
+            color="#E2E8F0",
+            fontsize=7.4,
+            fontweight="bold" if idx >= 3 else "normal",
+        )
+    fig.text(
+        0.024,
+        0.335,
+        f"CAUSAS EN FOCO ({_fmt_int(data['n_focus'])})  +  {_fmt_int(data['orphan_count'])} facturas sin OC aparte",
+        color="#94A3B8",
+        fontsize=7.9,
+        fontweight="bold",
+    )
+
+    img = _fig_to_image(fig, dpi=dpi)
+    plt.close(fig)
+    return img
+
+
+def _generate_fig3_risk_concentration(
+    data: dict[str, Any],
+    figures_dir: Path,
+    animated: bool,
+) -> tuple[Path, Path | None]:
+    png_path = figures_dir / "fig3_risk_concentration.png"
+    _render_fig3_frame(data, progress=1.0, dpi=350).save(png_path)
+    gif_path: Path | None = None
+    if animated:
+        gif_path = figures_dir / "fig3_risk_concentration.gif"
+        n_frames = 34
+        frames = [
+            _render_fig3_frame(data, progress=(idx / (n_frames - 1)), dpi=150)
+            for idx in range(n_frames)
+        ]
+        _save_animated_gif(frames, gif_path, frame_ms=40, hold_ms=1600)
+    return png_path, gif_path
+
+
+# ---------------------------------------------------------------------------
+# Figura 4 — Pista Operativa D-5 -> D-2 -> CIERRE -> FEEDBACK -> MONITOREO (Slide 5)
+# ---------------------------------------------------------------------------
+
+def _generate_fig4_operational_runway(data: dict[str, Any], figures_dir: Path) -> Path:
+    """Genera la línea de tiempo operativa horizontal con círculos perfectos y bucle limpio."""
+    fig = plt.figure(figsize=(12.23, 2.85), dpi=350, facecolor=HEX_PAPER)
+    ax = fig.add_axes([0.01, 0.02, 0.98, 0.96], facecolor=HEX_PAPER)
+    ax.set_xlim(0, 120)
+    ax.set_ylim(0, 28.0)
+    ax.set_aspect("equal")
+    ax.axis("off")
+
+    # Línea troncal horizontal de ejecución
+    y_track = 13.5
+    ax.plot([12.0, 108.0], [y_track, y_track], color="#CBD5E1", lw=3.0, zorder=1)
+    ax.plot([12.0, 60.0], [y_track, y_track], color="#0F172A", lw=3.4, zorder=2)
+    ax.plot([60.0, 108.0], [y_track, y_track], color=HEX_EMERALD_DARK, lw=3.0, zorder=2)
+
+    # Flechas direccionales entre hitos
+    for ax_pos in (24.0, 48.0, 72.0, 96.0):
+        ax.annotate(
+            "",
+            xy=(ax_pos + 2.2, y_track),
+            xytext=(ax_pos - 2.2, y_track),
+            arrowprops={"arrowstyle": "->,head_width=0.32,head_length=0.45", "color": "#0F172A", "lw": 2.0},
+            zorder=4,
+        )
+
+    # Arco curvo superior de retroalimentación (sobrepasa limpio por encima de las etiquetas)
+    arc_verts = [(84.0, 18.6), (70.0, 27.6), (26.0, 27.6), (12.0, 18.6)]
+    arc_codes = [MplPath.MOVETO, MplPath.CURVE4, MplPath.CURVE4, MplPath.CURVE4]
+    arc_patch = patches.PathPatch(
+        MplPath(arc_verts, arc_codes),
+        fill=False,
+        edgecolor=HEX_EMERALD_DARK,
+        lw=1.9,
+        linestyle="--",
+        zorder=2,
+    )
+    ax.add_patch(arc_patch)
+    ax.annotate(
+        "",
+        xy=(12.2, 18.6),
+        xytext=(15.0, 20.6),
+        arrowprops={"arrowstyle": "->,head_width=0.30,head_length=0.40", "color": HEX_EMERALD_DARK, "lw": 1.9},
+        zorder=4,
+    )
+    ax.text(
+        48.0,
+        24.8,
+        "BUCLE CONTINUO DE FEEDBACK  →  ETIQUETA REAL PARA REENTRENAMIENTO TRIMESTRAL",
+        ha="center",
+        va="center",
+        color=HEX_EMERALD_DARK,
+        fontsize=8.1,
+        fontweight="bold",
+        bbox={"boxstyle": "round,pad=0.26", "facecolor": "#ECFDF5", "edgecolor": "#A7F3D0", "lw": 0.9},
+        zorder=5,
+    )
+
+    milestones = [
+        (
+            12.0,
+            "D-5",
+            "#0F172A",
+            "CORTE BATCH (--skip-audit)",
+            f"DuckDB + Modelo L2 (~9,0 s)\nSepara {_fmt_int(data['n_focus'])} OC + {_fmt_int(data['orphan_count'])} sin OC",
+        ),
+        (
+            36.0,
+            "D-2",
+            HEX_RED,
+            "REVISIÓN PRIORIZADA",
+            f"{_fmt_int(data['tier_counts'].get('CRITICA', 337))} Críticas + {_fmt_int(data['tier_counts'].get('ALTA', 1881))} Altas\nExpedientes con acción en ERP",
+        ),
+        (
+            60.0,
+            "CIERRE",
+            HEX_GOLD_INK,
+            "BLOQUEO CONTABLE 0,0",
+            "Validación exacta de 8/8 controles\nprevio a aprobación del cierre",
+        ),
+        (
+            84.0,
+            "FEEDBACK",
+            HEX_EMERALD_DARK,
+            "ETIQUETADO VERDADERO",
+            "Registro de incidencias reales\nconfirmadas por negocio",
+        ),
+        (
+            108.0,
+            "MONITOREO",
+            HEX_SKY_DARK,
+            "GOBIERNO Y DRIFT",
+            "Seguimiento mensual PSI / deciles\ny recalibración programada",
+        ),
+    ]
+
+    for mx, code, col, title, desc in milestones:
+        halo = patches.Circle((mx, y_track), 1.75, facecolor=HEX_PAPER, edgecolor=col, lw=2.8, zorder=5)
+        ax.add_patch(halo)
+        dot = patches.Circle((mx, y_track), 0.88, facecolor=col, edgecolor="none", zorder=6)
+        ax.add_patch(dot)
+        ax.text(
+            mx,
+            y_track + 3.3,
+            code,
+            ha="center",
+            va="center",
+            color=col,
+            fontsize=11.0,
+            fontweight="bold",
+            fontfamily=FONT_DISPLAY,
+            zorder=6,
+        )
+        ax.text(
+            mx,
+            9.7,
+            title,
+            ha="center",
+            va="top",
+            color="#0F172A",
+            fontsize=8.3,
+            fontweight="bold",
+            zorder=6,
+        )
+        ax.text(
+            mx,
+            7.2,
+            desc,
+            ha="center",
+            va="top",
+            color="#475569",
+            fontsize=7.6,
+            linespacing=1.28,
+            zorder=6,
+        )
+
+    out_path = figures_dir / "fig4_operational_runway.png"
+    _fig_to_image(fig, dpi=350).save(out_path)
+    plt.close(fig)
+    return out_path
+
+
+# ---------------------------------------------------------------------------
+# Helpers de composición PowerPoint (sin cajas repetitivas)
+# ---------------------------------------------------------------------------
+
+def _set_bg(slide: Any, rgb: RGBColor) -> None:
     fill = slide.background.fill
     fill.solid()
-    fill.fore_color.rgb = color
+    fill.fore_color.rgb = rgb
 
 
-def _set_notes(slide: Any, text: str) -> None:
-    """Escribe las notas de orador en la vista de moderador para la defensa de 5 minutos."""
-    slide.notes_slide.notes_text_frame.text = text.strip()
-
-
-def _tag_shape(shape: Any, name: str | None) -> Any:
-    """Asigna el nombre semántico a una forma o imagen cuando está definido."""
+def _add_rect(
+    slide: Any,
+    x: float,
+    y: float,
+    w: float,
+    h: float,
+    fill_rgb: RGBColor,
+    line_rgb: RGBColor | None = None,
+    line_pt: float = 0.0,
+    name: str | None = None,
+) -> Any:
+    shape = slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, Inches(x), Inches(y), Inches(w), Inches(h))
+    shape.fill.solid()
+    shape.fill.fore_color.rgb = fill_rgb
+    if line_rgb is not None and line_pt > 0:
+        shape.line.color.rgb = line_rgb
+        shape.line.width = Pt(line_pt)
+    else:
+        shape.line.fill.background()
     if name:
         shape.name = name
     return shape
 
 
-def _add_rect(
-    slide: Any,
-    left: float,
-    top: float,
-    width: float,
-    height: float,
-    fill_color: RGBColor,
-    border_color: RGBColor | None = None,
-    border_pt: float = 0.75,
-    rounded: bool = False,
-    radius: float = 0.06,
-    name: str | None = None,
-) -> Any:
-    """Crea un rectángulo o cápsula limpia sin sombra heredada de Office."""
-    shape_type = MSO_SHAPE.ROUNDED_RECTANGLE if rounded else MSO_SHAPE.RECTANGLE
-    shp = slide.shapes.add_shape(shape_type, Inches(left), Inches(top), Inches(width), Inches(height))
-    if rounded and len(shp.adjustments) > 0:
-        shp.adjustments[0] = radius
-    shp.fill.solid()
-    shp.fill.fore_color.rgb = fill_color
-    if border_color is None:
-        shp.line.fill.background()
-    else:
-        shp.line.color.rgb = border_color
-        shp.line.width = Pt(border_pt)
-    return _tag_shape(_disable_shadow(shp), name)
-
-
-def _add_card(
-    slide: Any,
-    left: float,
-    top: float,
-    width: float,
-    height: float,
-    fill_color: RGBColor = BG_NAVY,
-    border_color: RGBColor | None = None,
-    border_pt: float = 0.6,
-    corner_in: float = 0.14,
-    shadow: bool = True,
-    gradient_end: RGBColor | None = None,
-    gradient_angle: float = 135.0,
-    name: str | None = None,
-) -> Any:
-    """Primitiva única para superficies Bento redondeadas con elevación suave opcional."""
-    radius = _corner_radius(width, height, target_in=corner_in)
-    shp = _add_rect(
-        slide,
-        left,
-        top,
-        width,
-        height,
-        fill_color,
-        border_color=border_color,
-        border_pt=border_pt,
-        rounded=True,
-        radius=radius,
-        name=name,
-    )
-    if gradient_end is not None:
-        _set_linear_gradient(shp, fill_color, gradient_end, angle_deg=gradient_angle)
-    if shadow:
-        _apply_soft_shadow(shp, blur_pt=16.0, dist_pt=4.0, alpha_pct=28.0)
-    return shp
-
-
 def _add_textbox(
     slide: Any,
-    left: float,
-    top: float,
-    width: float,
-    height: float,
-    text: str = "",
-    font_name: str = "Segoe UI",
-    font_size: float = 11,
-    color: RGBColor = TEXT_LIGHT,
+    x: float,
+    y: float,
+    w: float,
+    h: float,
+    name: str | None = None,
+    anchor: MSO_ANCHOR = MSO_ANCHOR.TOP,
+) -> Any:
+    tb = slide.shapes.add_textbox(Inches(x), Inches(y), Inches(w), Inches(h))
+    tf = tb.text_frame
+    tf.word_wrap = True
+    tf.vertical_anchor = anchor
+    tf.margin_left = Inches(0.02)
+    tf.margin_right = Inches(0.02)
+    tf.margin_top = Inches(0.02)
+    tf.margin_bottom = Inches(0.02)
+    if name:
+        tb.name = name
+    return tf
+
+
+def _add_para(
+    tf: Any,
+    text: str,
+    size: float,
+    color: RGBColor,
     bold: bool = False,
+    italic: bool = False,
+    font: str = FONT_BODY,
     align: PP_ALIGN = PP_ALIGN.LEFT,
-    letter_spacing_pt: float = 0.0,
-    name: str | None = None,
+    space_before: float = 0.0,
+    space_after: float = 0.0,
+    line_spacing: float = 1.15,
+    first: bool = False,
 ) -> Any:
-    """Agrega caja de texto limpia con ajuste automático y tracking opcional."""
-    tb = slide.shapes.add_textbox(Inches(left), Inches(top), Inches(width), Inches(height))
-    tf = tb.text_frame
-    tf.word_wrap = True
-    tf.margin_left = Inches(0.02)
-    tf.margin_right = Inches(0.02)
-    tf.margin_top = Inches(0.02)
-    tf.margin_bottom = Inches(0.02)
-    p = tf.paragraphs[0]
+    p = tf.paragraphs[0] if first else tf.add_paragraph()
     p.alignment = align
-    r = p.add_run()
-    r.text = text
-    r.font.name = font_name
-    r.font.size = Pt(font_size)
-    r.font.bold = bold
-    r.font.color.rgb = color
-    if letter_spacing_pt > 0:
-        r._r.get_or_add_rPr().set("spc", str(int(round(letter_spacing_pt * 100))))
-    return _tag_shape(tb, name)
+    p.space_before = Pt(space_before)
+    p.space_after = Pt(space_after)
+    p.line_spacing = line_spacing
+    run = p.add_run()
+    run.text = text
+    run.font.name = font
+    run.font.size = Pt(size)
+    run.font.bold = bold
+    run.font.italic = italic
+    run.font.color.rgb = color
+    return p
 
 
-def _add_rich_textbox(
+def _add_picture(
     slide: Any,
-    left: float,
-    top: float,
-    width: float,
-    height: float,
-    runs: list[tuple[str, str, float, RGBColor, bool]],
-    align: PP_ALIGN = PP_ALIGN.LEFT,
-    letter_spacing_pt: float = 0.0,
-    name: str | None = None,
+    img_path: Path,
+    x: float,
+    y: float,
+    w: float,
+    h: float,
+    name: str,
 ) -> Any:
-    """Agrega caja de texto con múltiples estilos para titulares bicolores y jerarquía tipográfica."""
-    tb = slide.shapes.add_textbox(Inches(left), Inches(top), Inches(width), Inches(height))
-    tf = tb.text_frame
-    tf.word_wrap = True
-    tf.margin_left = Inches(0.02)
-    tf.margin_right = Inches(0.02)
-    tf.margin_top = Inches(0.02)
-    tf.margin_bottom = Inches(0.02)
-    p = tf.paragraphs[0]
-    p.alignment = align
-    for txt, fname, fsize, col, is_bold in runs:
-        r = p.add_run()
-        r.text = txt
-        r.font.name = fname
-        r.font.size = Pt(fsize)
-        r.font.color.rgb = col
-        r.font.bold = is_bold
-        if letter_spacing_pt > 0:
-            r._r.get_or_add_rPr().set("spc", str(int(round(letter_spacing_pt * 100))))
-    return _tag_shape(tb, name)
+    pic = slide.shapes.add_picture(str(img_path), Inches(x), Inches(y), width=Inches(w), height=Inches(h))
+    pic.name = name
+    return pic
 
 
-def _load_inputs(docs_dir: Path, outputs_dir: Path) -> dict[str, Any]:
-    """Carga los JSON verificados en `docs/` y las salidas en `outputs/`."""
-    return {
-        "audit": json.loads((docs_dir / "audit_summary.json").read_text(encoding="utf-8")),
-        "recon": json.loads((docs_dir / "reconciliation_report.json").read_text(encoding="utf-8")),
-        "eval": json.loads((docs_dir / "model_evaluation.json").read_text(encoding="utf-8")),
-        "bench": json.loads((docs_dir / "pipeline_benchmark.json").read_text(encoding="utf-8")),
-        "res": pd.read_csv(outputs_dir / "resultado_priorizacion.csv"),
-        "orp": pd.read_csv(outputs_dir / "facturas_sin_orden.csv"),
-    }
+def _set_notes(slide: Any, notes: str) -> None:
+    slide.notes_slide.notes_text_frame.text = notes
 
 
-def _ease_out_cubic(t: float) -> float:
-    """Curva de aceleración cúbica con desaceleración suave al final."""
-    t_c = max(0.0, min(1.0, float(t)))
-    return 1.0 - (1.0 - t_c) ** 3
-
-
-def _staggered_progress(global_t: float, idx: int, total: int, span: float = 0.62) -> float:
-    """Calcula el progreso escalonado [0, 1] para barras en cascada."""
-    start = (1.0 - span) * (idx / max(total - 1, 1))
-    local = (global_t - start) / span
-    return _ease_out_cubic(local)
-
-
-def _figure_to_rgb_image(fig: matplotlib.figure.Figure) -> Image.Image:
-    """Captura el lienzo de Matplotlib como imagen PIL RGB de dimensiones fijas."""
-    fig.canvas.draw()
-    rgba = np.asarray(fig.canvas.buffer_rgba())
-    return Image.fromarray(rgba, mode="RGBA").convert("RGB")
-
-
-def _fmt_es(val: float, decimals: int = 0) -> str:
-    """Formatea números con separador de miles '.' y decimal ',' para presentación ejecutiva."""
-    return f"{val:,.{decimals}f}".replace(",", "X").replace(".", ",").replace("X", ".")
-
-
-def _save_single_play_gif(
-    frames: list[Image.Image],
-    out_path: Path,
-    frame_ms: int = 40,
-    preview_first_ms: int = 20,
-    final_hold_ms: int = 120,
-) -> None:
-    """Guarda un GIF de reproducción única (sin NETSCAPE2.0) con vista previa completa en Frame 0."""
-    # Frame 0 muestra la gráfica completa en Vista Normal/miniaturas y dura 20 ms bajo el Fade inicial.
-    ordered = [frames[-1]] + frames
-    durations = [preview_first_ms] + [frame_ms] * (len(frames) - 1) + [final_hold_ms]
-    # MEDIANCUT preserva exacto el color de fondo dominante (#0E131B / #131E2E) sin halos ni costuras.
-    q_frames = [
-        img.quantize(colors=256, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE)
-        for img in ordered
-    ]
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    # Se omite `loop` a propósito para evitar bucles infinitos y detenerse en el fotograma final.
-    q_frames[0].save(
-        out_path,
-        format="GIF",
-        save_all=True,
-        append_images=q_frames[1:],
-        duration=durations,
-        optimize=True,
-        disposal=2,
-    )
-
-
-def _export_chart_assets(
-    draw_fn: Callable[[matplotlib.figure.Figure, float], None],
-    figsize: tuple[float, float],
-    facecolor: str,
-    png_path: Path,
-    gif_path: Path | None = None,
-    n_frames: int = 42,
-    png_dpi: int = 350,
-    gif_dpi: int = 160,
-    frame_ms: int = 40,
-) -> None:
-    """Renderiza el PNG estático de alta resolución y, si se solicita, su GIF animado."""
-    png_path.parent.mkdir(parents=True, exist_ok=True)
-    fig_png = plt.figure(figsize=figsize, dpi=png_dpi, facecolor=facecolor)
-    draw_fn(fig_png, 1.0)
-    fig_png.savefig(png_path, dpi=png_dpi, facecolor=facecolor)
-    plt.close(fig_png)
-
-    if gif_path is not None:
-        fig_anim = plt.figure(figsize=figsize, dpi=gif_dpi, facecolor=facecolor)
-        frames: list[Image.Image] = []
-        for t in np.linspace(0.0, 1.0, n_frames):
-            fig_anim.clear()
-            fig_anim.patch.set_facecolor(facecolor)
-            draw_fn(fig_anim, float(t))
-            frames.append(_figure_to_rgb_image(fig_anim))
-        plt.close(fig_anim)
-        _save_single_play_gif(frames, gif_path, frame_ms=frame_ms)
-
-
-def _generate_fig0_cover_ring(
-    res_df: pd.DataFrame,
-    eval_rep: dict[str, Any],
-    png_path: Path,
-    gif_path: Path | None = None,
-) -> None:
-    """Gráfico 0 (Portada): Anillos radiales en modo oscuro sobre fondo #0E131B."""
-    total = len(res_df)
-    n_crit = int((res_df["nivel_prioridad"] == "CRITICA").sum())
-    n_alta = int((res_df["nivel_prioridad"] == "ALTA").sum())
-    n_focus = n_crit + n_alta
-    pct_focus = n_focus / total * 100.0
-    pct_crit = n_crit / total * 100.0
-    pct_alta = n_alta / total * 100.0
-    alta_rec = eval_rep["oot_validation"]["models_comparison"]["hibrido_final"]["alta_severity_recall_at_10pct"] * 100.0
-
-    def _draw(fig: matplotlib.figure.Figure, progress: float) -> None:
-        ax = fig.add_subplot(111)
-        fig.subplots_adjust(left=0.0, right=1.0, top=1.0, bottom=0.0)
-        ax.set_facecolor(HEX_CARBON)
-
-        # Geometría concéntrica integrada dentro de la figura para evitar halos en GIF
-        ax.add_patch(mpatches.Circle((0, 0), 1.16, facecolor="#131D2B", edgecolor="#23334A", linewidth=0.9))
-        ax.add_patch(mpatches.Circle((0, 0), 1.01, facecolor="#172334", edgecolor="none"))
-        ax.add_patch(mpatches.Circle((0, 0), 0.56, facecolor="none", edgecolor="#273952", linewidth=0.8))
-
-        ax.add_patch(mpatches.Wedge((0, 0), 0.90, 0, 360, width=0.10, facecolor=HEX_TRACK, edgecolor="none"))
-        ax.add_patch(mpatches.Wedge((0, 0), 0.73, 0, 360, width=0.13, facecolor=HEX_TRACK, edgecolor="none"))
-
-        e = _ease_out_cubic(progress)
-        if e > 0.005:
-            theta_em = 360.0 * (alta_rec / 100.0) * e
-            ax.add_patch(mpatches.Wedge((0, 0), 0.90, 90.0 - theta_em, 90.0, width=0.10, facecolor=HEX_EMERALD, edgecolor="none"))
-
-            ang_crit = 360.0 * (pct_crit / 100.0) * e
-            ang_alta = 360.0 * (pct_alta / 100.0) * e
-            ax.add_patch(mpatches.Wedge((0, 0), 0.73, 90.0 - ang_crit, 90.0, width=0.13, facecolor=HEX_RED, edgecolor="none"))
-            ax.add_patch(mpatches.Wedge((0, 0), 0.73, 90.0 - ang_crit - ang_alta, 90.0 - ang_crit, width=0.13, facecolor=HEX_YELLOW, edgecolor="none"))
-
-        ax.text(0, 0.14, f"{_fmt_es(pct_focus * e, 1)} %", ha="center", va="center", fontsize=34, fontweight="bold", color=HEX_YELLOW, fontname="Bahnschrift")
-        ax.text(0, -0.09, f"{_fmt_es(round(n_focus * e), 0)} órdenes", ha="center", va="center", fontsize=12.5, fontweight="bold", color=HEX_TEXT, fontname="Segoe UI")
-        ax.text(0, -0.25, "foco del cierre\nCRÍTICA + ALTA", ha="center", va="center", fontsize=9.2, color=HEX_MUTED, fontname="Segoe UI")
-
-        leg_alpha = max(0.0, min(1.0, (progress - 0.60) / 0.35))
-        legend_items = [
-            (HEX_EMERALD, f"{alta_rec:.0f} % Sev. Alta (OOT Top 10 %)"),
-            (HEX_YELLOW, f"{_fmt_es(n_alta, 0)} Alta"),
-            (HEX_RED, f"{_fmt_es(n_crit, 0)} Crítica"),
-        ]
-        xs = [-1.14, 0.24, 1.14]
-        for (col, lbl), xpos in zip(legend_items, xs):
-            ha_align = "left" if xpos < -0.5 else ("center" if xpos < 0.5 else "right")
-            ax.text(xpos, -1.24, f"● {lbl}", ha=ha_align, va="center", fontsize=8.4, fontweight="bold", color=col, fontname="Segoe UI", alpha=leg_alpha)
-
-        ax.set_xlim(-1.26, 1.26)
-        ax.set_ylim(-1.32, 1.20)
-        ax.set_aspect("equal")
-        ax.axis("off")
-
-    _export_chart_assets(_draw, (4.6, 4.6), HEX_CARBON, png_path, gif_path=gif_path, n_frames=42, frame_ms=40)
-
-
-def _generate_fig1_oot_comparison(
-    eval_rep: dict[str, Any],
-    png_path: Path,
-    gif_path: Path | None = None,
-) -> None:
-    """Gráfico 1: Comparación OOT en modo oscuro (ROC-AUC y Captura Sev. Alta @10 %)."""
-    cmp_data = eval_rep["oot_validation"]["models_comparison"]
-    order_keys = [
-        ("baseline_riesgo_maestro", "Baseline\n(riesgo maestro)"),
-        ("reglas_negocio", "Reglas puras\nde negocio"),
-        ("logreg_binaria_l2", "LogReg\nBinaria L2"),
-        ("logreg_multinomial_4clases", "LogReg\nMultinomial"),
-        ("hibrido_final", "Híbrido Final\n(Elegido)"),
-    ]
-    labels = [lbl for _, lbl in order_keys]
-    aucs = [cmp_data[k]["roc_auc"] for k, _ in order_keys]
-    alta_r = [cmp_data[k]["alta_severity_recall_at_10pct"] * 100.0 for k, _ in order_keys]
-    prec_10 = cmp_data["hibrido_final"]["precision_at_10pct"] * 100.0
-    lift_10 = cmp_data["hibrido_final"]["lift_at_10pct"]
-    colors = [HEX_RED, HEX_BAR_GRAY_1, HEX_BAR_GRAY_2, HEX_BAR_GRAY_3, HEX_EMERALD]
-    y_pos = np.arange(len(labels))
-
-    def _draw(fig: matplotlib.figure.Figure, progress: float) -> None:
-        ax1 = fig.add_subplot(1, 2, 1)
-        ax2 = fig.add_subplot(1, 2, 2, sharey=ax1)
-        fig.subplots_adjust(left=0.22, right=0.97, top=0.84, bottom=0.12, wspace=0.18)
-
-        scales = [_staggered_progress(progress, i, len(labels), span=0.62) for i in range(len(labels))]
-        aucs_cur = [val * sc for val, sc in zip(aucs, scales)]
-        alta_cur = [val * sc for val, sc in zip(alta_r, scales)]
-
-        bars1 = ax1.barh(y_pos, aucs_cur, color=colors, height=0.54)
-        ax1.axvline(0.50, color=HEX_RED, linestyle="--", linewidth=1.2)
-        ax1.text(0.508, -0.60, "Azar 0,50", fontsize=8.5, fontweight="bold", color=HEX_RED, fontname="Segoe UI")
-        ax1.set_xlim(0.0, 0.86)
-        ax1.set_ylim(4.55, -0.82)
-        ax1.set_title("ROC-AUC OOT (Ago–Sep)", fontsize=11.0, fontweight="bold", color=HEX_TEXT, fontname="Segoe UI", pad=10)
-        ax1.set_yticks(y_pos)
-        ax1.set_yticklabels(labels, fontsize=9.0, color=HEX_TEXT_LIGHT, fontname="Segoe UI")
-        ax1.grid(axis="x", color=HEX_GRID, alpha=0.65, linestyle=":")
-        for i, (b, val, sc) in enumerate(zip(bars1, aucs_cur, scales)):
-            if sc > 0.04:
-                fw = "bold" if i in (0, 4) else "normal"
-                col = HEX_EMERALD if i == 4 else (HEX_RED if i == 0 else HEX_TEXT_LIGHT)
-                ax1.text(val + 0.015, b.get_y() + b.get_height() / 2, _fmt_es(val, 3), va="center", fontsize=9.2, fontweight=fw, color=col, fontname="Bahnschrift")
-
-        bars2 = ax2.barh(y_pos, alta_cur, color=colors, height=0.54)
-        ax2.set_xlim(0.0, 128.0)
-        ax2.set_title(
-            f"Captura Sev. Alta @Top 10 %\n(Precisión {_fmt_es(prec_10, 1)} % · Lift {_fmt_es(lift_10, 2)}×)",
-            fontsize=10.0,
-            fontweight="bold",
-            color=HEX_TEXT,
-            fontname="Segoe UI",
-            pad=7,
-        )
-        ax2.grid(axis="x", color=HEX_GRID, alpha=0.65, linestyle=":")
-        for i, (b, val, sc) in enumerate(zip(bars2, alta_cur, scales)):
-            if sc > 0.04:
-                fw = "bold" if i in (0, 4) else "normal"
-                col = HEX_EMERALD if i == 4 else (HEX_RED if i == 0 else HEX_TEXT_LIGHT)
-                ax2.text(val + 2.2, b.get_y() + b.get_height() / 2, f"{_fmt_es(val, 1)} %", va="center", fontsize=9.2, fontweight=fw, color=col, fontname="Bahnschrift")
-
-        for ax in (ax1, ax2):
-            ax.set_facecolor(HEX_NAVY)
-            ax.spines["top"].set_visible(False)
-            ax.spines["right"].set_visible(False)
-            ax.spines["left"].set_color(HEX_SPINE)
-            ax.spines["bottom"].set_color(HEX_SPINE)
-            ax.tick_params(colors=HEX_MUTED, labelsize=8.5)
-        ax1.tick_params(axis="y", colors=HEX_TEXT_LIGHT, labelsize=9.0)
-        ax2.tick_params(axis="y", labelleft=False)
-
-    _export_chart_assets(_draw, (6.2, 4.0), HEX_NAVY, png_path, gif_path=gif_path, n_frames=42, frame_ms=40)
-
-
-def _generate_fig2_calibration_deciles(
-    eval_rep: dict[str, Any],
-    png_path: Path,
-    gif_path: Path | None = None,
-) -> None:
-    """Gráfico 2: Calibración OOT en modo oscuro sin traslape de ejes y trazado continuo."""
-    cal = pd.DataFrame(eval_rep["oot_validation"]["calibration_deciles_oot"]).sort_values("decil")
-    deciles = cal["decil"].to_numpy(dtype=float)
-    prob_pct = cal["prob_media"].to_numpy(dtype=float) * 100.0
-    real_pct = cal["tasa_incidencia_real"].to_numpy(dtype=float) * 100.0
-    sf_vals = cal["sobrefacturacion"].to_numpy(dtype=float)
-    d10_sf = int(cal.loc[cal["decil"] == 10, "sobrefacturacion"].iloc[0])
-    total_sf = int(sf_vals.sum())
-    y2_max = max(float(sf_vals.max()) * 1.24, 10.0)
-
-    def _draw(fig: matplotlib.figure.Figure, progress: float) -> None:
-        ax1 = fig.add_subplot(111)
-        ax2 = ax1.twinx()
-        fig.subplots_adjust(left=0.12, right=0.87, top=0.87, bottom=0.15)
-
-        bar_p = _ease_out_cubic(max(0.0, min(1.0, (progress - 0.52) / 0.38)))
-        ax2.bar(
-            deciles,
-            sf_vals * bar_p,
-            color="#5C1D28",
-            edgecolor=HEX_RED,
-            linewidth=1.2,
-            alpha=0.90,
-            width=0.58,
-            label="Casos Sobrefacturación (der.)",
-            zorder=1,
-        )
-        ax2.set_ylabel("Casos Sobrefacturación", fontsize=9.2, color=HEX_RED, fontweight="bold", fontname="Segoe UI")
-        ax2.set_ylim(0, y2_max)
-        ax2.tick_params(axis="y", left=False, labelleft=False, right=True, labelright=True, colors=HEX_RED, labelsize=8.5)
-        ax2.spines["top"].set_visible(False)
-        ax2.spines["left"].set_visible(False)
-        ax2.spines["right"].set_color(HEX_SPINE)
-
-        ax1.set_zorder(ax2.get_zorder() + 1)
-        ax1.patch.set_visible(False)
-
-        curve_p = _ease_out_cubic(max(0.0, min(1.0, (progress - 0.20) / 0.58)))
-        if curve_p > 0.005:
-            x_end = 1.0 + 9.0 * curve_p
-            mask = deciles <= x_end + 1e-9
-            xs_line = deciles[mask].tolist()
-            p_line = prob_pct[mask].tolist()
-            r_line = real_pct[mask].tolist()
-            if x_end < 10.0 and x_end > xs_line[-1] + 1e-6:
-                xs_line.append(x_end)
-                p_line.append(float(np.interp(x_end, deciles, prob_pct)))
-                r_line.append(float(np.interp(x_end, deciles, real_pct)))
-            xs_pts = deciles[mask]
-            p_pts = prob_pct[mask]
-            r_pts = real_pct[mask]
-        else:
-            xs_line, p_line, r_line = [], [], []
-            xs_pts, p_pts, r_pts = [], [], []
-
-        ax1.plot(xs_line, p_line, linewidth=2.4, color=HEX_YELLOW, label="Prob. predicha media (%)")
-        ax1.plot(xs_pts, p_pts, linestyle="None", marker="o", markersize=5.5, markeredgecolor=HEX_NAVY, markeredgewidth=1.0, color=HEX_YELLOW)
-        ax1.plot(xs_line, r_line, linewidth=2.2, linestyle="--", color=HEX_EMERALD, label="Incidencia real OOT (%)")
-        ax1.plot(xs_pts, r_pts, linestyle="None", marker="s", markersize=5.0, markeredgecolor=HEX_NAVY, markeredgewidth=1.0, color=HEX_EMERALD)
-
-        ax1.set_ylabel("Tasa de incidencia (%)", fontsize=9.2, color=HEX_TEXT, fontweight="bold", fontname="Segoe UI")
-        ax1.set_xlim(0.4, 10.6)
-        ax1.set_ylim(0, 48)
-        ax1.tick_params(axis="y", left=True, labelleft=True, right=False, labelright=False, colors=HEX_TEXT_LIGHT, labelsize=8.5)
-        ax1.tick_params(axis="x", colors=HEX_TEXT_LIGHT, labelsize=8.8)
-        ax1.spines["top"].set_visible(False)
-        ax1.spines["right"].set_visible(False)
-        ax1.spines["left"].set_color(HEX_SPINE)
-        ax1.spines["bottom"].set_color(HEX_SPINE)
-        ax1.set_xticks(deciles)
-        ax1.set_xlabel("Decil de riesgo predicho (1 = menor, 10 = mayor)", fontsize=9.2, color=HEX_MUTED, fontname="Segoe UI")
-        ax1.grid(axis="y", color=HEX_GRID, alpha=0.65, linestyle=":")
-        ax1.set_title("Calibración OOT y concentración en Decil 10", fontsize=11.0, fontweight="bold", color=HEX_TEXT, fontname="Segoe UI", pad=9)
-
-        ann_alpha = max(0.0, min(1.0, (progress - 0.80) / 0.18))
-        if ann_alpha > 0.01:
-            ax2.annotate(
-                f"{d10_sf}/{total_sf} (100 %)\nen Decil 10 (Top 10 % OOT)",
-                xy=(10, d10_sf * bar_p),
-                xytext=(5.2, d10_sf * 0.84),
-                arrowprops={"arrowstyle": "->", "color": HEX_TEXT, "lw": 1.2, "alpha": ann_alpha},
-                fontsize=8.6,
-                fontweight="bold",
-                color=HEX_TEXT,
-                fontname="Segoe UI",
-                alpha=ann_alpha,
-                bbox={"boxstyle": "round,pad=0.35", "facecolor": HEX_SURFACE, "edgecolor": HEX_RED, "lw": 1.1, "alpha": ann_alpha},
-            )
-
-        lines1, labels1 = ax1.get_legend_handles_labels()
-        lines2, labels2 = ax2.get_legend_handles_labels()
-        leg = ax1.legend(lines1 + lines2, labels1 + labels2, loc="upper left", fontsize=8.3, frameon=False)
-        for txt in leg.get_texts():
-            txt.set_color(HEX_TEXT_LIGHT)
-
-    _export_chart_assets(_draw, (6.2, 4.0), HEX_NAVY, png_path, gif_path=gif_path, n_frames=50, frame_ms=40)
-
-
-def _generate_fig3_cierre_priorizacion(
-    res_df: pd.DataFrame,
-    png_path: Path,
-    gif_path: Path | None = None,
-) -> None:
-    """Gráfico 3: Priorización del cierre y causas críticas optimizado para proyección."""
-    tiers = ["CRITICA", "ALTA", "MEDIA", "BAJA"]
-    tier_labels = ["CRÍTICA", "ALTA", "MEDIA", "BAJA"]
-    tier_counts = [int((res_df["nivel_prioridad"] == t).sum()) for t in tiers]
-    tier_colors = [HEX_RED, HEX_YELLOW, HEX_BAR_GRAY_2, "#334155"]
-    total = len(res_df)
-    max_cnt = max(tier_counts)
-
-    ca = res_df[res_df["nivel_prioridad"].isin(["CRITICA", "ALTA"])]
-    reason_meta = {
-        "RECEPCION_INCOMPLETA": ("Recepción incompleta", HEX_BAR_GRAY_3),
-        "SOBREFACTURACION": ("Sobrefacturación", HEX_RED),
-        "SOBREFACTURACION_Y_RECEPCION_INCOMPLETA": ("Sobrefact. + Rec. inc.", HEX_RED),
-        "FACTURADO_SIN_RECEPCION": ("Facturado sin recepción", HEX_YELLOW),
-        "DESCUADRE_CONTABLE": ("Descuadre contable", HEX_RED),
-        "ANOMALIA_CALIDAD_DATO": ("Calidad de dato", HEX_BAR_GRAY_1),
-    }
-    rc = ca["razon_principal"].value_counts()
-    r_labels = [reason_meta.get(str(k), (str(k), HEX_BAR_GRAY_3))[0] for k in rc.index]
-    r_colors = [reason_meta.get(str(k), (str(k), HEX_BAR_GRAY_3))[1] for k in rc.index]
-    r_vals = [int(v) for v in rc.values]
-    y_pos = np.arange(len(r_labels))
-
-    def _draw(fig: matplotlib.figure.Figure, progress: float) -> None:
-        ax1 = fig.add_subplot(1, 2, 1)
-        ax2 = fig.add_subplot(1, 2, 2)
-        fig.subplots_adjust(left=0.07, right=0.98, top=0.85, bottom=0.14, wspace=0.52)
-
-        ax1.axvspan(-0.42, 1.42, color="#252418", alpha=0.85, zorder=0)
-        tier_scales = [_staggered_progress(progress, i, len(tiers), span=0.65) for i in range(len(tiers))]
-        counts_cur = [cnt * sc for cnt, sc in zip(tier_counts, tier_scales)]
-        bars1 = ax1.bar(tier_labels, counts_cur, color=tier_colors, width=0.52, zorder=2)
-        ax1.set_xlim(-0.55, 3.55)
-        ax1.set_ylim(0, max_cnt * 1.24)
-        box_alpha = max(0.0, min(1.0, (progress - 0.62) / 0.30))
-        if box_alpha > 0.01:
-            ax1.text(
-                0.5,
-                max_cnt * 0.66,
-                f"Foco prioritario:\n{_fmt_es(len(ca), 0)} ({_fmt_es(len(ca)/total*100, 1)} %)",
-                ha="center",
-                va="center",
-                fontsize=8.8,
-                fontweight="bold",
-                color=HEX_YELLOW,
-                fontname="Segoe UI",
-                alpha=box_alpha,
-                bbox={"boxstyle": "round,pad=0.35", "facecolor": HEX_SURFACE, "edgecolor": HEX_YELLOW, "lw": 1.0, "alpha": box_alpha},
-            )
-        ax1.set_title(f"Niveles en cierre (n = {_fmt_es(total, 0)})", fontsize=10.8, fontweight="bold", color=HEX_TEXT, fontname="Segoe UI", pad=9)
-        ax1.set_ylabel("Órdenes", fontsize=9.0, color=HEX_MUTED, fontname="Segoe UI")
-        ax1.yaxis.set_major_locator(mticker.MultipleLocator(5000))
-        ax1.yaxis.set_major_formatter(mticker.FuncFormatter(lambda x, _: f"{int(x / 1000)}k" if x >= 1000 else "0"))
-        ax1.grid(axis="y", color=HEX_GRID, alpha=0.65, linestyle=":", zorder=1)
-        for i, (b, cnt, cur, sc) in enumerate(zip(bars1, tier_counts, counts_cur, tier_scales)):
-            if sc > 0.05:
-                pct_cur = (cnt / total * 100.0) * sc
-                txt_col = HEX_RED if i == 0 else (HEX_YELLOW if i == 1 else HEX_TEXT_LIGHT)
-                ax1.text(
-                    b.get_x() + b.get_width() / 2,
-                    cur + max_cnt * 0.02,
-                    f"{_fmt_es(round(cur), 0)}\n({_fmt_es(pct_cur, 1)} %)",
-                    ha="center",
-                    va="bottom",
-                    fontsize=8.5,
-                    fontweight="bold",
-                    color=txt_col,
-                    fontname="Bahnschrift",
-                )
-
-        r_scales = [_staggered_progress(progress, j, len(r_vals), span=0.62) for j in range(len(r_vals))]
-        r_cur = [v * sc for v, sc in zip(r_vals, r_scales)]
-        bars2 = ax2.barh(y_pos, r_cur, color=r_colors, height=0.58)
-        ax2.set_yticks(y_pos)
-        ax2.set_yticklabels(r_labels, fontsize=9.0, color=HEX_TEXT_LIGHT, fontname="Segoe UI")
-        ax2.invert_yaxis()
-        ax2.set_xlim(0, max(r_vals) * 1.34)
-        ax2.set_title(f"Causas del foco Crítica + Alta (n = {_fmt_es(len(ca), 0)})", fontsize=10.8, fontweight="bold", color=HEX_TEXT, fontname="Segoe UI", pad=9)
-        ax2.grid(axis="x", color=HEX_GRID, alpha=0.65, linestyle=":")
-        for b, v, cur, sc, r_c in zip(bars2, r_vals, r_cur, r_scales, r_colors):
-            if sc > 0.05:
-                pct_r = (v / len(ca) * 100.0) * sc
-                ax2.text(
-                    cur + max(r_vals) * 0.02,
-                    b.get_y() + b.get_height() / 2,
-                    f"{_fmt_es(round(cur), 0)} ({_fmt_es(pct_r, 1)} %)",
-                    va="center",
-                    fontsize=8.5,
-                    fontweight="bold",
-                    color=HEX_TEXT if r_c != HEX_RED else HEX_RED,
-                    fontname="Bahnschrift",
-                )
-
-        for ax in (ax1, ax2):
-            ax.set_facecolor(HEX_NAVY)
-            ax.spines["top"].set_visible(False)
-            ax.spines["right"].set_visible(False)
-            ax.spines["left"].set_color(HEX_SPINE)
-            ax.spines["bottom"].set_color(HEX_SPINE)
-            ax.tick_params(colors=HEX_MUTED, labelsize=8.5)
-        ax1.tick_params(axis="x", colors=HEX_TEXT_LIGHT, labelsize=9.0)
-        ax2.tick_params(axis="y", colors=HEX_TEXT_LIGHT, labelsize=9.0)
-
-    _export_chart_assets(_draw, (9.2, 3.25), HEX_NAVY, png_path, gif_path=gif_path, n_frames=45, frame_ms=40)
-
-
-def _add_editorial_header(
-    slide: Any,
-    kicker: str,
-    title_runs: list[tuple[str, str, float, RGBColor, bool]],
-) -> None:
-    """Agrega encabezado minimalista en modo oscuro con acento Bancolombia y titular bicolor."""
-    _add_rect(slide, 0.0, 0.0, 13.333, 0.045, YELLOW)
-    _add_textbox(
-        slide,
-        0.52,
-        0.21,
-        12.29,
-        0.24,
-        text=kicker,
-        font_name="Bahnschrift",
-        font_size=9.5,
-        color=YELLOW,
-        bold=True,
-        letter_spacing_pt=1.4,
-    )
-    _add_rich_textbox(slide, 0.52, 0.46, 12.29, 0.52, title_runs)
-    _add_rect(slide, 0.52, 1.03, 12.29, 0.012, HAIRLINE)
-
-
-def _add_footer(slide: Any, slide_num: int) -> None:
-    """Agrega pie de página discreto consistente en modo oscuro."""
-    _add_textbox(
-        slide,
-        0.52,
-        7.14,
-        9.80,
-        0.22,
-        text="Operación Centinela  ·  Inteligencia de Riesgos para Cierre Mensual  ·  Santiago Jaramillo",
-        font_size=8.6,
-        color=TEXT_MUTED,
-    )
-    _add_textbox(
-        slide,
-        11.40,
-        7.14,
-        1.41,
-        0.22,
-        text=f"{slide_num} / 5",
-        font_name="Bahnschrift",
-        font_size=9.5,
-        color=YELLOW,
-        bold=True,
-        align=PP_ALIGN.RIGHT,
-    )
-
-
-def _extract_metric(text: str, pattern: str, default: str = "N/D") -> str:
-    """Extrae un porcentaje o indicador de una cadena de explicación sin fallar."""
-    m = re.search(pattern, text)
-    if not m:
-        return default
-    return m.group(1).replace(".", ",")
-
-
-def _format_compact_money_es(val: float, moneda: str) -> str:
-    """Formatea montos monetarios en millones en notación española limpia."""
-    if abs(val) >= 1_000_000:
-        return f"${_fmt_es(val / 1_000_000, 1)} M {moneda}"
-    return f"${_fmt_es(val, 0)} {moneda}"
-
+# ---------------------------------------------------------------------------
+# Construcción de las 5 Diapositivas con Arquitecturas Visuales Únicas
+# ---------------------------------------------------------------------------
 
 def _build_slide_1(prs: Presentation, data: dict[str, Any], fig0_path: Path) -> None:
-    """Diapositiva 1: Portada de comité directivo — El problema y la promesa."""
+    """Slide 1: Portada Cinematográfica Oscura + 3 Anclas Tipográficas + Radar Polar."""
     slide = prs.slides.add_slide(prs.slide_layouts[6])
-    _set_slide_bg(slide, BG_CARBON)
-    seq = _SeqCounter()
+    _set_bg(slide, RGB_COVER)
 
-    # Plano arquitectónico azul noche profundo a la izquierda; el anillo derecho conserva #0E131B exacto
-    _add_rect(slide, 0.09, 0.0, 7.62, 7.5, BG_NAVY_DEEP)
-    _add_rect(slide, 0.0, 0.0, 0.09, 7.5, YELLOW)
+    # Barra vertical mínima de acento Bancolombia en borde izquierdo
+    _add_rect(slide, 0.0, 0.0, 0.09, SLIDE_H, RGB_YELLOW)
 
-    _add_textbox(
-        slide,
-        0.62,
-        0.60,
-        6.80,
-        0.24,
-        text="OPERACIÓN CENTINELA  ·  INTELIGENCIA DE RIESGO PARA CIERRE MENSUAL",
-        font_name="Bahnschrift",
-        font_size=9.5,
-        color=YELLOW,
+    # Eyebrow técnico
+    tf_eye = _add_textbox(slide, 0.62, 0.56, 6.25, 0.30, name="anim|auto|1|fade|0|1")
+    _add_para(
+        tf_eye,
+        "INTELIGENCIA DE RIESGO EN COMPRAS  ·  CIERRE MENSUAL",
+        size=10.5,
+        color=RGB_YELLOW,
         bold=True,
-        letter_spacing_pt=1.3,
-    )
-    _add_rect(slide, 0.62, 0.96, 0.90, 0.04, YELLOW)
-
-    _add_rich_textbox(
-        slide,
-        0.62,
-        1.16,
-        6.85,
-        1.55,
-        runs=[
-            ("Menos auditoría a ciegas.\n", "Segoe UI", 36, TEXT_WHITE, True),
-            ("Más riesgo detectado.", "Segoe UI", 36, YELLOW, True),
-        ],
-    )
-    _add_textbox(
-        slide,
-        0.62,
-        2.82,
-        6.75,
-        0.95,
-        text="Identificamos y explicamos qué operaciones de compra revisar primero antes del cierre mensual para proteger la integridad contable.",
-        font_size=14.0,
-        color=TEXT_LIGHT,
-    )
-    _add_rect(slide, 0.62, 3.96, 5.80, 0.012, HAIRLINE)
-    _add_textbox(
-        slide,
-        0.62,
-        4.10,
-        6.75,
-        0.28,
-        text="Santiago Jaramillo  ·  Evaluación Talento B Bancolombia 2027-1  ·  Propuesta analítica",
-        font_size=10.0,
-        color=TEXT_MUTED,
+        first=True,
     )
 
-    pic = slide.shapes.add_picture(str(fig0_path), Inches(8.10), Inches(0.20), width=Inches(4.72))
-    _tag_shape(pic, seq.tag("auto", 1, "fade", 50))
+    # Título monumental + acento horizontal corto
+    tf_title = _add_textbox(slide, 0.62, 1.08, 6.25, 1.85, name="anim|auto|2|ascend|80|2")
+    _add_para(tf_title, "OPERACIÓN", size=54, color=RGB_WHITE, bold=True, font=FONT_DISPLAY, line_spacing=0.95, first=True)
+    _add_para(tf_title, "CENTINELA", size=54, color=RGB_WHITE, bold=True, font=FONT_DISPLAY, line_spacing=0.95)
 
-    res = data["res"]
-    ev = data["eval"]
-    cmp_h = ev["oot_validation"]["models_comparison"]["hibrido_final"]
-    ca_cnt = int(res["nivel_prioridad"].isin(["CRITICA", "ALTA"]).sum())
-    n_crit = int((res["nivel_prioridad"] == "CRITICA").sum())
-    alta_r = cmp_h["alta_severity_recall_at_10pct"] * 100.0
-    prec_10 = cmp_h["precision_at_10pct"] * 100.0
+    _add_rect(slide, 0.62, 3.04, 1.85, 0.05, RGB_YELLOW, name="anim|auto|3|wipe|140|3")
 
-    # Franja inferior unificada sin 4 cajas repetidas (separada por divisores verticales)
-    _add_card(
-        slide,
-        0.62,
-        5.26,
-        12.19,
-        1.58,
-        fill_color=BG_NAVY,
-        border_color=HAIRLINE,
-        border_pt=0.65,
-        corner_in=0.14,
-        shadow=True,
-        name=seq.tag("auto", 2, "ascend", 140),
+    # Promesa central
+    tf_sub = _add_textbox(slide, 0.62, 3.28, 6.25, 1.25, name="anim|c1|1|fade|0|4")
+    _add_para(
+        tf_sub,
+        "«Menos auditoría a ciegas. Más riesgo detectado.»",
+        size=18.5,
+        color=RGB_YELLOW,
+        bold=True,
+        space_after=8,
+        first=True,
+    )
+    _add_para(
+        tf_sub,
+        "Priorización analítica y explicable para concentrar la revisión del equipo antes del cierre mensual: 100 % del riesgo severo capturado en el Top 10 %.",
+        size=12.5,
+        color=RGB_MUTED,
+        line_spacing=1.25,
     )
 
-    kpis = [
-        ("1,32 M", "Registros integrados", "150.000 órdenes · 10 fuentes", YELLOW),
-        (f"{alta_r:.0f} %", "Captura severa @Top 10 %", f"Validación OOT · {_fmt_es(prec_10, 1)} % precisión", EMERALD),
-        (_fmt_es(ca_cnt, 0), "Órdenes Crítica + Alta", f"{_fmt_es(ca_cnt/len(res)*100, 1)} % del cierre · {n_crit} Críticas", ALERT_RED),
-        ("0,0", "Diferencia contable exacta", "8/8 controles DECIMAL(38,4)", EMERALD),
+    # 3 Anclas tipográficas flotantes separadas por filetes verticales (sin cajas)
+    anchors = [
+        (0.62, 1.98, "1,32 M", RGB_WHITE, "registros en 10 CSV", "8/8 controles = 0,0", RGB_EMERALD),
+        (2.78, 1.98, "100 %", RGB_EMERALD, "riesgo severo OOT", "en Top 10 % revisado", RGB_MUTED),
+        (4.94, 1.98, _fmt_int(data["n_focus"]), RGB_YELLOW, "órdenes prioritarias", f"de {_fmt_int(data['n_cierre'])} en cierre", RGB_MUTED),
     ]
-    col_w = 12.19 / 4.0
-    for idx, (val, lbl, det, accent) in enumerate(kpis):
-        cx = 0.62 + idx * col_w
-        delay = 180 + idx * 110
-        step = idx + 2
-        _add_rect(slide, cx + 0.24, 5.44, 0.42, 0.04, accent, name=seq.tag("auto", step, "ascend", delay))
-        _add_textbox(slide, cx + 0.24, 5.52, col_w - 0.44, 0.54, text=val, font_name="Bahnschrift", font_size=30, color=accent, bold=True, name=seq.tag("auto", step, "ascend", delay))
-        _add_textbox(slide, cx + 0.24, 6.10, col_w - 0.44, 0.25, text=lbl, font_size=11.0, color=TEXT_WHITE, bold=True, name=seq.tag("auto", step, "ascend", delay))
-        _add_textbox(slide, cx + 0.24, 6.38, col_w - 0.44, 0.26, text=det, font_size=9.0, color=TEXT_MUTED, name=seq.tag("auto", step, "ascend", delay))
-        if idx < 3:
-            _add_rect(slide, cx + col_w, 5.46, 0.012, 1.18, HAIRLINE, name=seq.tag("auto", step, "ascend", delay))
+    _add_rect(slide, 2.66, 5.02, 0.015, 1.10, RGB_RULE_DARK)
+    _add_rect(slide, 4.82, 5.02, 0.015, 1.10, RGB_RULE_DARK)
+    for idx, (ax_x, ax_w, big, big_c, l1, l2, l2_c) in enumerate(anchors, start=5):
+        tf_a = _add_textbox(slide, ax_x, 4.92, ax_w, 1.32, name=f"anim|c2|{idx - 4}|ascend|{(idx - 5) * 90}|{idx}")
+        _add_para(tf_a, big, size=34, color=big_c, bold=True, font=FONT_DISPLAY, line_spacing=0.98, space_after=2, first=True)
+        _add_para(tf_a, l1, size=10.0, color=RGB_WHITE, bold=True, space_after=1)
+        _add_para(tf_a, l2, size=9.5, color=l2_c)
 
-    _add_footer(slide, 1)
+    # Firma discreta al pie
+    tf_foot = _add_textbox(slide, 0.62, 6.72, 6.25, 0.30, name="anim|auto|4|fade|180|8")
+    _add_para(
+        tf_foot,
+        "Santiago Jaramillo  ·  Evaluación Ciencia de Datos Bancolombia  ·  Solución propuesta (cohorte oct–nov)",
+        size=9.0,
+        color=RGB_DIM,
+        first=True,
+    )
+
+    # Radar visual dominante a la derecha
+    _add_picture(slide, fig0_path, 7.02, 0.40, 6.15, 6.70, name="anim|auto|2|zoom|60|9")
+
     _set_notes(
         slide,
-        "[0:00–0:45 · INICIO AUTOMÁTICO] Buenos días. Presento Operación Centinela: una solución de inteligencia de riesgos diseñada para dejar de auditar compras a ciegas antes del cierre mensual.\n"
-        "Integramos 1.320.698 registros de 10 fuentes sobre 150.000 órdenes con diferencia contable exacta de 0,0 en 8/8 controles.\n"
-        "En validación fuera de tiempo, el modelo captura el 100 % de las incidencias severas dentro del Top 10 % (con 39,8 % de precisión global, no 100 % de precisión), y sobre las 27.184 órdenes vigentes de cierre concentra el foco accionable en 2.218 operaciones Crítica y Alta (8,2 % del universo).",
+        "Operación Centinela convierte 1,32 millones de registros de compras, recepciones, facturas y movimientos contables "
+        "en una lista priorizada antes del cierre mensual. En validación temporal, el modelo captura el 100 % de las incidencias severas "
+        "(sobrefacturación y recepción incompleta) evaluando apenas el 10 % de las órdenes; y en la cohorte de cierre de 27.184 órdenes "
+        "concentra al equipo en 2.218 operaciones críticas y altas, tras aprobar 8/8 controles contables con diferencia exacta 0,0.",
     )
 
 
-def _build_slide_2(prs: Presentation, data: dict[str, Any]) -> None:
-    """Diapositiva 2: La confianza en los datos — pipeline, hallazgos críticos y bóveda 0,0."""
+def _build_slide_2(prs: Presentation, data: dict[str, Any], fig1_path: Path) -> None:
+    """Slide 2: Ruptura Editorial Clara + Diagrama Sankey / Río de Datos Protagonista."""
     slide = prs.slides.add_slide(prs.slide_layouts[6])
-    _set_slide_bg(slide, BG_CARBON)
-    seq = _SeqCounter()
-    _add_editorial_header(
-        slide,
-        "01  ·  CONFIANZA E INTEGRIDAD DE DATOS",
-        [
-            ("Antes de detectar riesgos, ", "Segoe UI", 22.0, TEXT_WHITE, True),
-            ("garantizamos que los datos sean confiables", "Segoe UI", 22.0, EMERALD, True),
-        ],
-    )
+    _set_bg(slide, RGB_PAPER)
 
-    # Diagrama de pipeline superior (Auto)
-    _add_rect(slide, 1.40, 1.63, 10.50, 0.02, HAIRLINE, name=seq.tag("auto", 1, "fade", 20))
-    flow = [
-        ("01", "Fuentes crudas", "10 CSV · 1.320.698 filas texto", False),
-        ("02", "Limpieza y llaves", "Llaves limpias · 1.051 PKs exactas", False),
-        ("03", "Preagregación", "CTEs por id_orden sin multiplicar", False),
-        ("04", "ABT y auxiliar", "150.000 órdenes + 1.200 sin OC", False),
-        ("05", "8 controles aprobados", "DECIMAL(38,4) diff = 0,0", True),
-    ]
-    for idx, (num, title, desc, is_final) in enumerate(flow):
-        left = 0.52 + idx * 2.498
-        delay = 40 + idx * 85
-        step = idx + 1
-        bg = TINT_EMERALD if is_final else BG_NAVY
-        brd = EMERALD if is_final else HAIRLINE
-        _add_card(
-            slide,
-            left,
-            1.24,
-            2.29,
-            0.78,
-            fill_color=bg,
-            border_color=brd,
-            border_pt=0.9 if is_final else 0.6,
-            corner_in=0.11,
-            shadow=True,
-            name=seq.tag("auto", step, "fade", delay),
-        )
-        circle = slide.shapes.add_shape(MSO_SHAPE.OVAL, Inches(left + 0.12), Inches(1.35), Inches(0.26), Inches(0.26))
-        circle.fill.solid()
-        circle.fill.fore_color.rgb = EMERALD if is_final else YELLOW
-        circle.line.fill.background()
-        _disable_shadow(circle)
-        _tag_shape(circle, seq.tag("auto", step, "fade", delay))
-        tf_b = circle.text_frame
-        tf_b.word_wrap = False
-        tf_b.margin_left = Inches(0.0)
-        tf_b.margin_right = Inches(0.0)
-        tf_b.margin_top = Inches(0.0)
-        tf_b.margin_bottom = Inches(0.0)
-        tf_b.vertical_anchor = MSO_ANCHOR.MIDDLE
-        pb = tf_b.paragraphs[0]
-        pb.text = num
-        pb.alignment = PP_ALIGN.CENTER
-        pb.font.name = "Bahnschrift"
-        pb.font.size = Pt(8.8)
-        pb.font.bold = True
-        pb.font.color.rgb = BG_CARBON
-
-        _add_textbox(slide, left + 0.44, 1.35, 1.74, 0.24, text=title, font_size=10.2, color=TEXT_WHITE, bold=True, name=seq.tag("auto", step, "fade", delay))
-        _add_textbox(slide, left + 0.12, 1.66, 2.05, 0.26, text=desc, font_size=8.6, color=TEXT_MUTED, name=seq.tag("auto", step, "fade", delay))
-
-    # Lista editorial izquierda sin exceso de recuadros (Click 1)
-    _add_textbox(
-        slide,
-        0.52,
-        2.24,
-        7.00,
-        0.26,
-        text="Hallazgos técnicos críticos resueltos sin alterar cifras contables",
-        font_size=11.5,
-        color=TEXT_LIGHT,
+    # Encabezado editorial limpio
+    tf_head = _add_textbox(slide, 0.62, 0.34, 9.00, 0.98, name="anim|auto|1|fade|0|1")
+    _add_para(tf_head, "01  ·  ARQUITECTURA E INTEGRIDAD DE DATOS", size=9.5, color=RGB_GOLD_INK, bold=True, space_after=3, first=True)
+    _add_para(
+        tf_head,
+        "Antes de detectar riesgos, garantizamos que los datos sean confiables",
+        size=22.0,
+        color=RGB_DARK,
         bold=True,
-        name=seq.tag("c1", 1, "ascend", 0),
+        font=FONT_DISPLAY,
+        line_spacing=1.06,
     )
 
+    # Sello compacto sin recuadro pesado (solo barra izquierda esmeralda)
+    _add_rect(slide, 9.75, 0.42, 0.06, 0.78, RGB_EMERALD_DARK, name="anim|auto|2|wipe|60|2")
+    tf_badge = _add_textbox(slide, 9.90, 0.39, 2.85, 0.85, name="anim|auto|2|fade|80|3")
+    _add_para(tf_badge, "8 / 8 CONTROLES = 0,0", size=14.5, color=RGB_EMERALD_DARK, bold=True, font=FONT_DISPLAY, space_after=2, first=True)
+    _add_para(tf_badge, "150.000 órdenes en grano único · 0 % fuga", size=9.5, color=RGB_SLATE)
+
+    _add_rect(slide, 0.62, 1.40, 12.09, 0.015, RGB_RULE_LIGHT)
+
+    # Diagrama Sankey protagonista (~76 % del centro de la lámina)
+    _add_picture(slide, fig1_path, 0.62, 1.50, 12.10, 4.30, name="anim|c1|1|fade|0|4")
+
+    # 4 Anotaciones editoriales inferiores sin bordes (separadas por filetes verticales)
     findings = [
-        ("18.243", YELLOW, "Detalle de facturas NO se deduplica", "Son líneas fraccionadas válidas: suman exactamente las 75.000 facturas (diff = 0,0). Sí se depuran 1.051 PKs exactas en 4 tablas."),
-        ("3.022", ALERT_RED, "Descuadres contables reales detectados", "1.647 facturas anuladas conservan saldo neto activo y 1.375 vigentes quedaron en cero tras reverso; generan bandera directa."),
-        ("4 señales", TEXT_WHITE, "Anomalías preservadas sin borrar órdenes", "Espacio en ' OC00000445' (+3 cruces), fecha '2026-13-05', recepción -2,0 y proveedor huérfano P9999999 (51,6 % inc.)."),
-        ("0 % fuga", EMERALD, "Bloqueo anti-leakage y multimoneda sin TRM inventada", "Variables pos-cierre excluidas desde SQL y tests; ratios adimensionales y percentil de valor dentro de COP, USD y EUR."),
+        ("18.243 líneas NO dedup.", "En detalle_facturas son fraccionamientos legítimos; borrarlas rompe la suma de 75.000 facturas."),
+        (f"{_fmt_int(data['descuadre_count'])} descuadres", "1.647 anuladas con saldo neto > 0 y 1.375 pagadas/registradas reversadas a cero."),
+        ("4 anomalías saneadas", "Espacio en ' OC00000445', fecha '2026-13-05', recepción -2,0 y proveedor 'P9999999'."),
+        ("3 monedas sin TRM", "COP, USD y EUR comparadas vía percentil intramonedario sin asumir tasa cambiaria ficticia."),
     ]
-    for idx, (stat, stat_col, f_title, f_desc) in enumerate(findings):
-        ry = 2.66 + idx * 1.05
-        delay = idx * 80
-        step = idx + 1
-        tb_s = _add_textbox(slide, 0.52, ry + 0.06, 1.64, 0.42, text=stat, font_name="Bahnschrift", font_size=22, color=stat_col, bold=True, name=seq.tag("c1", step, "ascend", delay))
-        tb_s.text_frame.word_wrap = False
-        _add_textbox(slide, 2.24, ry, 5.32, 0.25, text=f_title, font_size=11.0, color=TEXT_WHITE, bold=True, name=seq.tag("c1", step, "ascend", delay))
-        _add_textbox(slide, 2.24, ry + 0.28, 5.32, 0.56, text=f_desc, font_size=9.3, color=TEXT_MUTED, name=seq.tag("c1", step, "ascend", delay))
-        if idx < len(findings) - 1:
-            _add_rect(slide, 0.52, ry + 0.94, 7.04, 0.012, HAIRLINE, name=seq.tag("c1", step, "ascend", delay))
+    _add_rect(slide, 0.62, 5.92, 12.09, 0.015, RGB_RULE_LIGHT)
+    col_w = 2.86
+    gap_w = 0.21
+    for idx, (title_f, body_f) in enumerate(findings):
+        fx = 0.62 + idx * (col_w + gap_w)
+        if idx > 0:
+            _add_rect(slide, fx - 0.11, 6.02, 0.012, 0.96, RGB_RULE_LIGHT)
+        tf_f = _add_textbox(slide, fx, 5.98, col_w, 1.06, name=f"anim|c2|{idx + 1}|ascend|{idx * 70}|{5 + idx}")
+        _add_para(tf_f, title_f, size=10.8, color=RGB_DARK, bold=True, space_after=2, first=True)
+        _add_para(tf_f, body_f, size=8.8, color=RGB_SLATE, line_spacing=1.18)
 
-    # Panel derecho único de conciliación exacta (Click 2)
-    _add_card(
-        slide,
-        7.90,
-        2.24,
-        4.91,
-        4.62,
-        fill_color=BG_NAVY,
-        border_color=HAIRLINE,
-        border_pt=0.65,
-        corner_in=0.14,
-        shadow=True,
-        name=seq.tag("c2", 1, "ascend", 0),
-    )
-    _add_rect(slide, 8.14, 2.40, 0.56, 0.045, EMERALD, name=seq.tag("c2", 1, "ascend", 0))
-    _add_textbox(slide, 8.14, 2.46, 1.02, 0.62, text="0,0", font_name="Bahnschrift", font_size=36, color=EMERALD, bold=True, name=seq.tag("c2", 1, "ascend", 0))
-    _add_textbox(slide, 9.24, 2.52, 3.35, 0.26, text="8/8 controles aprobados", font_size=12.5, color=TEXT_WHITE, bold=True, name=seq.tag("c2", 1, "ascend", 0))
-    _add_textbox(slide, 9.24, 2.79, 3.35, 0.24, text="DECIMAL(38,4) · Control nominal multi-moneda", font_size=8.8, color=TEXT_MUTED, name=seq.tag("c2", 1, "ascend", 0))
-    _add_rect(slide, 8.14, 3.16, 4.43, 0.012, HAIRLINE, name=seq.tag("c2", 1, "ascend", 0))
-
-    recon_items = [
-        ("Unicidad por orden", "150.000 filas"),
-        ("Valor pedido (nominal)", "$79,38 bill."),
-        ("Cantidad pedida", "9.784.193 uds"),
-        ("Cantidad recibida", "7.639.879 uds"),
-        ("Facturación (73,8k + 1,2k)", "$14,30 bill."),
-        ("Movimientos netos", "$13,67 bill."),
-    ]
-    for idx, (r_lbl, r_val) in enumerate(recon_items):
-        ry = 3.24 + idx * 0.44
-        _add_textbox(slide, 8.14, ry + 0.06, 2.25, 0.25, text=r_lbl, font_size=9.4, color=TEXT_LIGHT, name=seq.tag("c2", 1, "ascend", 0))
-        _add_textbox(slide, 10.42, ry + 0.06, 1.80, 0.25, text=r_val, font_name="Bahnschrift", font_size=10.2, color=TEXT_WHITE, bold=True, align=PP_ALIGN.RIGHT, name=seq.tag("c2", 1, "ascend", 0))
-        _add_textbox(slide, 12.26, ry + 0.05, 0.31, 0.25, text="✓", font_name="Bahnschrift", font_size=11.0, color=EMERALD, bold=True, align=PP_ALIGN.RIGHT, name=seq.tag("c2", 1, "ascend", 0))
-        if idx < len(recon_items) - 1:
-            _add_rect(slide, 8.14, ry + 0.39, 4.43, 0.01, HAIRLINE, name=seq.tag("c2", 1, "ascend", 0))
-
-    _add_card(
-        slide,
-        8.14,
-        5.96,
-        4.43,
-        0.72,
-        fill_color=TINT_YELLOW,
-        border_color=YELLOW,
-        border_pt=0.65,
-        corner_in=0.10,
-        shadow=False,
-        name=seq.tag("c2", 1, "ascend", 0),
-    )
-    _add_rich_textbox(
-        slide,
-        8.28,
-        6.06,
-        4.15,
-        0.52,
-        runs=[
-            ("1.200 facturas sin orden ", "Segoe UI", 9.0, YELLOW, True),
-            ("($24,85 mil M COP · 56 descuadres) aisladas en facturas_sin_orden.csv.", "Segoe UI", 8.9, TEXT_LIGHT, False),
-        ],
-        name=seq.tag("c2", 1, "ascend", 0),
-    )
-
-    _add_footer(slide, 2)
     _set_notes(
         slide,
-        "[0:45–1:55] Antes de detectar riesgos, garantizamos que los datos sean 100 % confiables.\n"
-        "[INICIO]: Nuestro flujo en DuckDB y SQL lee las 10 fuentes en texto crudo, normaliza llaves, preagrega cada tabla hija antes de cruzar por id_orden y genera la tabla analítica de 150.000 órdenes más el auxiliar de facturas sin orden.\n"
-        "[CLICK 1]: Detectamos cuatro trampas críticas: 18.243 filas repetidas en detalle_facturas NO deben deduplicarse porque suman exactamente las 75.000 facturas; identificamos 3.022 descuadres contables reales; preservamos anomalías puntuales como banderas sin descartar registros; y bloqueamos toda fuga temporal tratando COP, USD y EUR sin TRM inventadas.\n"
-        "[CLICK 2]: Los 8 controles en DECIMAL(38,4) aprueban con 0,0 de diferencia nominal multi-moneda, incluyendo las 1.200 facturas sin orden.",
+        "Ningún modelo es fiable sobre tablas mal conciliadas. El flujo muestra cómo integramos 1.320.698 registros de 10 fuentes en DuckDB "
+        "en 3,9 segundos: depuramos 1.051 duplicados exactos de llave primaria sin eliminar las 18.243 líneas idénticas de detalle_facturas porque son necesarias "
+        "para reconciliar exactamente las 75.000 facturas. Separamos las 1.200 facturas sin orden ($24,85 mil millones COP y 56 descuadres) en tabla auxiliar "
+        "y aprobamos los 8 controles contables con diferencia 0,0 y cero fuga temporal.",
     )
 
 
-def _build_slide_3(prs: Presentation, data: dict[str, Any], fig1_path: Path, fig2_path: Path) -> None:
-    """Diapositiva 3: La inteligencia del modelo — gráficos OOT protagonistas, fórmula y cómputo."""
+def _build_slide_3(prs: Presentation, data: dict[str, Any], fig2_path: Path) -> None:
+    """Slide 3: Asimetría 65 % Visual de Inteligencia AI + 35 % Síntesis Técnica Editorial."""
     slide = prs.slides.add_slide(prs.slide_layouts[6])
-    _set_slide_bg(slide, BG_CARBON)
-    seq = _SeqCounter()
-    _add_editorial_header(
-        slide,
-        "02  ·  INTELIGENCIA DEL MODELO Y VALIDACIÓN OOT",
-        [
-            ("El riesgo no está distribuido uniformemente: ", "Segoe UI", 21.5, TEXT_WHITE, True),
-            ("podemos identificar dónde se concentra", "Segoe UI", 21.5, YELLOW, True),
-        ],
-    )
+    _set_bg(slide, RGB_NAVY)
 
-    _add_card(slide, 0.52, 1.20, 6.08, 3.96, fill_color=BG_NAVY, border_color=HAIRLINE, border_pt=0.65, corner_in=0.14, shadow=True, name=seq.tag("auto", 1, "fade", 50))
-    _tag_shape(slide.shapes.add_picture(str(fig1_path), Inches(0.60), Inches(1.26), width=Inches(5.92)), seq.tag("auto", 1, "fade", 50))
-
-    _add_card(slide, 6.74, 1.20, 6.07, 3.96, fill_color=BG_NAVY, border_color=HAIRLINE, border_pt=0.65, corner_in=0.14, shadow=True, name=seq.tag("auto", 2, "fade", 350))
-    _tag_shape(slide.shapes.add_picture(str(fig2_path), Inches(6.82), Inches(1.26), width=Inches(5.91)), seq.tag("auto", 2, "fade", 350))
-
-    ev = data["eval"]
-    per_cls = ev["oot_validation"]["multinomial_per_class_oot"]
-
-    # Dock de inteligencia unificado inferior (Click 1)
-    _add_card(
-        slide,
-        0.52,
-        5.32,
-        12.29,
-        1.58,
-        fill_color=BG_NAVY,
-        border_color=HAIRLINE,
-        border_pt=0.65,
-        corner_in=0.14,
-        shadow=True,
-        name=seq.tag("c1", 1, "ascend", 0),
-    )
-
-    _add_textbox(
-        slide,
-        0.72,
-        5.42,
-        5.85,
-        0.22,
-        text="FÓRMULA HÍBRIDA [0–100]  ·  Puntaje ordena prioridad; P(inc) es probabilidad",
-        font_name="Bahnschrift",
-        font_size=8.6,
-        color=YELLOW,
+    # Encabezado
+    tf_head = _add_textbox(slide, 0.62, 0.36, 12.09, 0.88, name="anim|auto|1|fade|0|1")
+    _add_para(
+        tf_head,
+        "02  ·  INTELIGENCIA DEL MODELO  ·  VALIDACIÓN OUT-OF-TIME (AGO–SEP · n = 27.368 · TASA BASE 17,68 %)",
+        size=9.5,
+        color=RGB_YELLOW,
         bold=True,
-        name=seq.tag("c1", 1, "ascend", 0),
+        space_after=3,
+        first=True,
+    )
+    _add_para(
+        tf_head,
+        "El riesgo no es uniforme: concentramos el 100 % del riesgo severo en el Top 10 %",
+        size=22.5,
+        color=RGB_WHITE,
+        bold=True,
+        font=FONT_DISPLAY,
+        line_spacing=1.06,
     )
 
-    tokens = [
-        ("70·P(inc)", "Riesgo global", EMERALD),
-        ("20·P(Sobre)", "Sev. alta", ALERT_RED),
-        ("8·P(Rec)", "Entregas", EMERALD),
-        ("Ctrl ≤15", "Cont./dato", YELLOW),
-        ("Valor ≤5", "Percentil", TEXT_LIGHT),
+    # Columna izquierda protagonista (65 %)
+    _add_picture(slide, fig2_path, 0.58, 1.36, 8.12, 5.72, name="anim|c1|1|fade|0|2")
+
+    # Filete separador limpio
+    _add_rect(slide, 8.85, 1.40, 0.015, 5.65, RGB_RULE_DARK)
+
+    # Columna derecha editorial abierta (35 %)
+    # 1. Héroe 10,4x + rigor honesto
+    tf_hero = _add_textbox(slide, 9.06, 1.36, 3.65, 1.48, name="anim|c1|2|ascend|90|3")
+    _add_para(tf_hero, "10,4×", size=40, color=RGB_EMERALD, bold=True, font=FONT_DISPLAY, line_spacing=0.92, space_after=2, first=True)
+    _add_para(tf_hero, "captura severa vs. maestro (9,6 % → 100,0 %)", size=10.5, color=RGB_WHITE, bold=True, space_after=4)
+    _add_para(
+        tf_hero,
+        "Precisión @10 % = 39,8 % (2,25× sobre azar 17,7 %; @5 % = 47,3 %). Capturar 100 % del riesgo severo no equivale a 100 % de precisión.",
+        size=8.7,
+        color=RGB_MUTED,
+        line_spacing=1.20,
+    )
+
+    _add_rect(slide, 9.06, 2.94, 3.65, 0.012, RGB_RULE_DARK)
+
+    # 2. Espectro AUC por clase (barras de progreso limpias)
+    mc = data["model"]["oot_validation"]["multinomial_per_class_oot"]
+    tf_auc_t = _add_textbox(slide, 9.06, 3.04, 3.65, 0.28, name="anim|c2|1|fade|0|4")
+    _add_para(tf_auc_t, "CAPACIDAD POR TIPO DE RIESGO (AUC OOT)", size=9.0, color=RGB_YELLOW, bold=True, first=True)
+
+    auc_rows = [
+        ("SOBREFACTURACIÓN", mc["SOBREFACTURACION"]["roc_auc"], "398/398 en D10", RGB_RED, 3.38),
+        ("RECEPCIÓN INCOMPLETA", mc["RECEPCION_INCOMPLETA"]["roc_auc"], "señal estructural", RGB_YELLOW, 3.84),
+        ("REGISTRO TARDÍO", mc["REGISTRO_TARDIO"]["roc_auc"], "patrón más difuso", RGB_SKY, 4.30),
     ]
-    for idx, (term, sub, accent) in enumerate(tokens):
-        tx = 0.72 + idx * 1.18
-        _add_card(
-            slide,
-            tx,
-            5.72,
-            1.04,
-            0.78,
-            fill_color=BG_SURFACE,
-            border_color=HAIRLINE,
-            border_pt=0.5,
-            corner_in=0.09,
-            shadow=False,
-            name=seq.tag("c1", 1, "ascend", 0),
-        )
-        _add_rect(slide, tx + 0.14, 5.81, 0.34, 0.04, accent, name=seq.tag("c1", 1, "ascend", 0))
-        _add_textbox(slide, tx + 0.04, 5.91, 0.96, 0.25, text=term, font_name="Bahnschrift", font_size=10.2, color=TEXT_WHITE, bold=True, align=PP_ALIGN.CENTER, name=seq.tag("c1", 1, "ascend", 0))
-        _add_textbox(slide, tx + 0.04, 6.20, 0.96, 0.22, text=sub, font_size=8.0, color=TEXT_MUTED, align=PP_ALIGN.CENTER, name=seq.tag("c1", 1, "ascend", 0))
-        if idx < len(tokens) - 1:
-            _add_textbox(slide, tx + 1.04, 5.94, 0.14, 0.30, text="+", font_name="Bahnschrift", font_size=11.5, color=YELLOW, bold=True, align=PP_ALIGN.CENTER, name=seq.tag("c1", 1, "ascend", 0))
+    for idx, (cls_lbl, auc_v, cls_note, bar_c, row_y) in enumerate(auc_rows):
+        tf_r = _add_textbox(slide, 9.06, row_y, 3.65, 0.24, name=f"anim|c2|{idx + 2}|fade|{idx * 50}|{5 + idx}")
+        _add_para(tf_r, f"{cls_lbl}  ·  {_fmt_dec(round(auc_v + 1e-9, 3), 3)}  ({cls_note})", size=8.3, color=RGB_WHITE, first=True)
+        _add_rect(slide, 9.06, row_y + 0.26, 3.60, 0.075, RGB_RULE_DARK)
+        _add_rect(slide, 9.06, row_y + 0.26, 3.60 * auc_v, 0.075, bar_c, name=f"anim|c2|{idx + 5}|wipe|{idx * 60}|{8 + idx}")
 
-    _add_textbox(
-        slide,
-        0.72,
-        6.58,
-        5.85,
-        0.22,
-        text="Entreno OOT Ene–Jul (95.448) → Validación Ago–Sep (27.368) · Scoring final: Ene–Sep (122.816).",
-        font_size=8.3,
-        color=TEXT_MUTED,
-        name=seq.tag("c1", 1, "ascend", 0),
+    _add_rect(slide, 9.06, 4.78, 3.65, 0.012, RGB_RULE_DARK)
+
+    # 3. Fórmula híbrida (Puntaje != Probabilidad) + Optimización
+    tf_form = _add_textbox(slide, 9.06, 4.86, 3.65, 1.30, name="anim|c2|8|ascend|100|11")
+    _add_para(tf_form, "FÓRMULA HÍBRIDA EXPLICABLE [0–100]", size=9.0, color=RGB_YELLOW, bold=True, space_after=3, first=True)
+    _add_para(
+        tf_form,
+        "min(100, 70·P(inc) + 20·P(sobre) + 8·P(rec) + min(15, reglas) + 5·pct)",
+        size=8.6,
+        color=RGB_SKY,
+        font=FONT_MONO,
+        space_after=4,
+    )
+    _add_para(
+        tf_form,
+        "Puntaje operativo [0–100] distinto a P(inc): combina L2 multinomial (22 variables sin fuga), alertas determinísticas y cuantía intramonedaria.",
+        size=8.3,
+        color=RGB_MUTED,
+        line_spacing=1.18,
     )
 
-    _add_rect(slide, 6.72, 5.48, 0.012, 1.24, HAIRLINE, name=seq.tag("c1", 1, "ascend", 0))
+    _add_rect(slide, 9.06, 6.24, 3.65, 0.012, RGB_RULE_DARK)
 
-    # Centro: AUC por clase
-    _add_textbox(
-        slide,
-        6.92,
-        5.42,
-        2.74,
-        0.22,
-        text="AUC OOT POR CLASE (AGO–SEP)",
-        font_name="Bahnschrift",
-        font_size=8.6,
-        color=YELLOW,
+    bench_stages = {s["stage"]: s["elapsed_seconds"] for s in data["bench"]["stages"]}
+    tf_comp = _add_textbox(slide, 9.06, 6.32, 3.65, 0.76, name="anim|c2|9|fade|140|12")
+    _add_para(
+        tf_comp,
+        f"6,2× optimización de modelado  (31,7 s → {_fmt_dec(bench_stages['3_model_and_scoring'], 1)} s)",
+        size=9.5,
+        color=RGB_EMERALD,
         bold=True,
-        name=seq.tag("c1", 1, "ascend", 0),
+        space_after=2,
+        first=True,
     )
-    cls_bars = [
-        ("Sobrefacturación", float(per_cls["SOBREFACTURACION"]["roc_auc"]), EMERALD),
-        ("Rec. Incompleta", float(per_cls["RECEPCION_INCOMPLETA"]["roc_auc"]), EMERALD),
-        ("Registro Tardío", float(per_cls["REGISTRO_TARDIO"]["roc_auc"]), YELLOW),
-    ]
-    for idx, (c_name, auc_val, c_col) in enumerate(cls_bars):
-        ry = 5.74 + idx * 0.36
-        _add_textbox(slide, 6.92, ry, 1.95, 0.20, text=c_name, font_size=8.8, color=TEXT_LIGHT, name=seq.tag("c1", 1, "ascend", 0))
-        _add_textbox(slide, 8.92, ry, 0.72, 0.20, text=_fmt_es(auc_val, 3), font_name="Bahnschrift", font_size=9.5, color=TEXT_WHITE, bold=True, align=PP_ALIGN.RIGHT, name=seq.tag("c1", 1, "ascend", 0))
-        _add_rect(slide, 6.92, ry + 0.22, 2.72, 0.075, BG_SURFACE, name=seq.tag("c1", 1, "ascend", 0))
-        _add_rect(slide, 6.92, ry + 0.22, max(0.20, 2.72 * auc_val), 0.075, c_col, name=seq.tag("c1", 1, "ascend", 0))
-
-    _add_rect(slide, 9.82, 5.48, 0.012, 1.24, HAIRLINE, name=seq.tag("c1", 1, "ascend", 0))
-
-    # Derecha: Optimización computacional transparente (Click 1 paso 2)
-    _add_textbox(
-        slide,
-        10.02,
-        5.42,
-        2.62,
-        0.22,
-        text="OPTIMIZACIÓN COMPUTACIONAL",
-        font_name="Bahnschrift",
-        font_size=8.6,
-        color=YELLOW,
-        bold=True,
-        name=seq.tag("c1", 2, "zoom", 180),
-    )
-    _add_rich_textbox(
-        slide,
-        10.02,
-        5.68,
-        2.62,
-        0.48,
-        runs=[
-            ("6,2× ", "Bahnschrift", 25, EMERALD, True),
-            ("en modelado", "Segoe UI", 11.0, TEXT_WHITE, True),
-        ],
-        name=seq.tag("c1", 2, "zoom", 180),
-    )
-    _add_textbox(
-        slide,
-        10.02,
-        6.18,
-        2.62,
-        0.64,
-        text=f"Modelado/scoring: 31,7 s → {_fmt_es(ev['metadata']['elapsed_seconds'], 1)} s (448,7 MB)\nETL SQL: 3,9 s · Flujo total: 25,3 s",
-        font_size=8.7,
-        color=TEXT_LIGHT,
-        name=seq.tag("c1", 2, "zoom", 180),
+    _add_para(
+        tf_comp,
+        f"ETL SQL {_fmt_dec(bench_stages['2_etl_sql_duckdb'], 1)} s  ·  Auditoría {_fmt_dec(bench_stages['1_audit'], 1)} s  ·  Total {_fmt_dec(data['bench']['metadata']['total_elapsed_seconds'], 1)} s (448,7 MB)",
+        size=8.3,
+        color=RGB_MUTED,
     )
 
-    _add_footer(slide, 3)
     _set_notes(
         slide,
-        "[1:55–3:00] El riesgo no está distribuido uniformemente: la validación fuera de tiempo de Ago–Sep demuestra dónde se concentra.\n"
-        "[INICIO]: Mientras el riesgo maestro opera al azar (AUC 0,498 y 9,6 % de severidad alta en Top 10 %), el modelo híbrido captura el 100 % de las incidencias de severidad alta en el Top 10 % (con 39,8 % de precisión global y lift 2,25x). A la derecha, la curva calibrada sigue la tasa real y concentra los 398 casos de sobrefacturación en el decil 10.\n"
-        "[CLICK 1]: Combinamos probabilidades multinomiales calibradas P(inc) con controles contables en un puntaje de prioridad [0–100] sin confundir ambos conceptos. Alcanzamos AUC 0,994 en sobrefacturación y 0,915 en recepción incompleta, reduciendo el tiempo de modelado y scoring 6,2 veces de 31,7 s a 5,1 s (ETL 3,9 s; flujo total con auditoría 25,3 s).",
+        "Validado en meses futuros reales (agosto–septiembre, fuera de tiempo), el riesgo actual del maestro es equivalente al azar (ROC 0,498; "
+        "apenas 9,6 % del riesgo severo en el Top 10 %). Nuestro modelo híbrido logra 100 % de captura severa en el Top 10 % (salto de 10,4x), "
+        "con Precisión @10 % de 39,8 % y 100 % de la sobrefacturación concentrada en el Decil 10 (398 de 398). "
+        "Separamos explícitamente la probabilidad calibrada P(incidencia) del puntaje operativo [0–100], y redujimos el tiempo de modelado 6,2x a 5,1 segundos.",
     )
 
 
 def _build_slide_4(prs: Presentation, data: dict[str, Any], fig3_path: Path) -> None:
-    """Diapositiva 4: El impacto en las decisiones — foco 8,2 %, exposición y 3 casos reales."""
+    """Slide 4 (Momento WOW): Matriz 1.000 Puntos 52 % Izquierda + 3 Expedientes Reales 48 % Derecha."""
     slide = prs.slides.add_slide(prs.slide_layouts[6])
-    _set_slide_bg(slide, BG_CARBON)
-    seq = _SeqCounter()
-    _add_editorial_header(
-        slide,
-        "03  ·  IMPACTO EN LAS DECISIONES DE CIERRE",
-        [
-            ("De ", "Segoe UI", 22.0, TEXT_WHITE, True),
-            ("27.184 órdenes vigentes", "Segoe UI", 22.0, TEXT_LIGHT, True),
-            (" a ", "Segoe UI", 22.0, TEXT_WHITE, True),
-            ("2.218 operaciones prioritarias", "Segoe UI", 22.0, YELLOW, True),
-        ],
+    _set_bg(slide, RGB_WAR)
+
+    # Encabezado de alto impacto
+    tf_head = _add_textbox(slide, 0.62, 0.36, 12.09, 0.84, name="anim|auto|1|fade|0|1")
+    _add_para(
+        tf_head,
+        "03  ·  EL MOMENTO DECISIVO  ·  COHORTE DE CIERRE OCT–NOV",
+        size=9.5,
+        color=RGB_YELLOW,
+        bold=True,
+        space_after=3,
+        first=True,
+    )
+    _add_para(
+        tf_head,
+        f"De {_fmt_int(data['n_cierre'])} órdenes vigentes a {_fmt_int(data['n_focus'])} operaciones prioritarias",
+        size=25.0,
+        color=RGB_WHITE,
+        bold=True,
+        font=FONT_DISPLAY,
+        line_spacing=1.08,
     )
 
-    res = data["res"]
-    ca = res[res["nivel_prioridad"].isin(["CRITICA", "ALTA"])]
-    n_crit = int((res["nivel_prioridad"] == "CRITICA").sum())
-    pct_ca = len(ca) / len(res) * 100.0
-    cop_ca_bill = ca.loc[ca["moneda"] == "COP", "valor_pedido_total"].sum() / 1e12
-    usd_ca_m = ca.loc[ca["moneda"] == "USD", "valor_pedido_total"].sum() / 1e6
-    usd_ca_n = int((ca["moneda"] == "USD").sum())
-    eur_ca_m = ca.loc[ca["moneda"] == "EUR", "valor_pedido_total"].sum() / 1e6
-    eur_ca_n = int((ca["moneda"] == "EUR").sum())
+    # Izquierda superior: Cifras masivas + exposición separada por moneda
+    tf_ratio = _add_textbox(slide, 0.62, 1.24, 6.26, 0.88, name="anim|auto|2|ascend|60|2")
+    p_hero = tf_ratio.paragraphs[0]
+    p_hero.space_after = Pt(2)
+    for txt, sz, col, bld in (
+        (f"{_fmt_int(data['n_cierre'])}  →  ", 22, RGB_MUTED, False),
+        (_fmt_int(data["n_focus"]), 30, RGB_YELLOW, True),
+        ("   (8,16 % foco)", 14, RGB_WHITE, True),
+    ):
+        r = p_hero.add_run()
+        r.text = txt
+        r.font.name = FONT_DISPLAY
+        r.font.size = Pt(sz)
+        r.font.bold = bld
+        r.font.color.rgb = col
 
-    # Columna hero izquierda (Auto)
-    _add_card(slide, 0.52, 1.20, 3.16, 3.14, fill_color=BG_NAVY, border_color=HAIRLINE, border_pt=0.65, corner_in=0.14, shadow=True, name=seq.tag("auto", 1, "fade", 50))
-    _add_rect(slide, 0.74, 1.36, 0.52, 0.045, YELLOW, name=seq.tag("auto", 1, "fade", 50))
-    _add_textbox(slide, 0.74, 1.44, 2.72, 0.56, text=f"{_fmt_es(pct_ca, 1)} %", font_name="Bahnschrift", font_size=38, color=YELLOW, bold=True, name=seq.tag("auto", 1, "fade", 50))
-    _add_textbox(slide, 0.74, 2.04, 2.72, 0.24, text="del cierre concentra el foco", font_size=10.5, color=TEXT_WHITE, bold=True, name=seq.tag("auto", 1, "fade", 50))
-    _add_textbox(slide, 0.74, 2.28, 2.72, 0.22, text=f"{_fmt_es(len(ca), 0)} de {_fmt_es(len(res), 0)} órdenes", font_size=9.0, color=TEXT_MUTED, name=seq.tag("auto", 1, "fade", 50))
-
-    _add_rect(slide, 0.74, 2.58, 2.72, 0.012, HAIRLINE, name=seq.tag("auto", 1, "fade", 50))
-    _add_rich_textbox(
-        slide,
-        0.74,
-        2.66,
-        2.72,
-        0.48,
-        runs=[
-            (f"{n_crit} ", "Bahnschrift", 24, ALERT_RED, True),
-            ("CRÍTICAS (1,2 %)", "Segoe UI", 10.5, TEXT_WHITE, True),
-        ],
-        name=seq.tag("auto", 1, "fade", 50),
+    m_cnt = data["focus_moneda_cnt"]
+    m_sum = data["focus_moneda_sum"]
+    _add_para(
+        tf_ratio,
+        f"Exposición sin mezclar monedas: COP {_fmt_bill_cop(m_sum.get('COP', 0.0))} ({_fmt_int(m_cnt.get('COP', 0))}) · "
+        f"USD {_fmt_dec(m_sum.get('USD', 0.0) / 1e6, 1)} M ({m_cnt.get('USD', 0)}) · EUR {_fmt_dec(m_sum.get('EUR', 0.0) / 1e6, 1)} M ({m_cnt.get('EUR', 0)})",
+        size=8.6,
+        color=RGB_MUTED,
     )
 
-    _add_rect(slide, 0.74, 3.18, 2.72, 0.012, HAIRLINE, name=seq.tag("auto", 1, "fade", 50))
-    _add_textbox(slide, 0.74, 3.26, 2.72, 0.38, text=f"${_fmt_es(cop_ca_bill, 2)} bill. COP", font_name="Bahnschrift", font_size=20, color=YELLOW, bold=True, name=seq.tag("auto", 1, "fade", 50))
-    _add_textbox(slide, 0.74, 3.64, 2.72, 0.22, text="exposición en foco Crítica + Alta", font_size=9.2, color=TEXT_LIGHT, name=seq.tag("auto", 1, "fade", 50))
-    _add_textbox(
-        slide,
-        0.74,
-        3.88,
-        2.72,
-        0.34,
-        text=f"+ USD {_fmt_es(usd_ca_m, 1)} M ({usd_ca_n}) y EUR {_fmt_es(eur_ca_m, 1)} M ({eur_ca_n}) sin TRM",
-        font_size=8.3,
-        color=TEXT_MUTED,
-        name=seq.tag("auto", 1, "fade", 50),
+    # Visual matriz 1.000 puntos + causas en foco
+    _add_picture(slide, fig3_path, 0.58, 2.16, 6.30, 4.90, name="anim|c1|1|fade|0|3")
+
+    # Derecha (48 %): 3 Expedientes de Investigación Financiera (no tarjetas cuadradas repetitivas)
+    tf_doss_hdr = _add_textbox(slide, 7.08, 1.24, 5.63, 0.28, name="anim|c2|1|fade|0|4")
+    _add_para(
+        tf_doss_hdr,
+        "EXPEDIENTES REALES DEL CIERRE  (PUNTAJE OPERATIVO vs. PROBABILIDAD IA)",
+        size=8.8,
+        color=RGB_YELLOW,
+        bold=True,
+        first=True,
     )
 
-    # Gráfico animado protagonista derecho (Auto paso 2)
-    _add_card(slide, 3.86, 1.20, 8.95, 3.14, fill_color=BG_NAVY, border_color=HAIRLINE, border_pt=0.65, corner_in=0.14, shadow=True, name=seq.tag("auto", 2, "fade", 160))
-    _tag_shape(slide.shapes.add_picture(str(fig3_path), Inches(3.94), Inches(1.22), width=Inches(8.79)), seq.tag("auto", 2, "fade", 160))
+    c1 = data["cases"].get("OC00021826", {})
+    c2 = data["cases"].get("OC00047048", {})
+    c3 = data["cases"].get("OC00000334", {})
 
-    # 3 Casos reales como análisis de riesgo accionable (Click 1)
-    top_crit = res.iloc[0]
-    top_desc = res[res["razon_principal"] == "DESCUADRE_CONTABLE"].iloc[0]
-    anom = res[res["id_orden"] == "OC00000334"].iloc[0]
-
-    reason_human = {
-        "SOBREFACTURACION_Y_RECEPCION_INCOMPLETA": "Sobrefacturación y rec. incompleta",
-        "DESCUADRE_CONTABLE": "Descuadre contable activo",
-        "ANOMALIA_CALIDAD_DATO": "Calidad de dato: fecha '2026-13-05'",
-    }
-
-    cases = [
-        (top_crit, ALERT_RED, TINT_RED, "CRÍTICA"),
-        (top_desc, ALERT_RED, TINT_RED, "CRÍTICA"),
-        (anom, YELLOW, TINT_YELLOW, "MEDIA"),
+    dossiers = [
+        {
+            "id": "OC00021826",
+            "tag": f"{c1.get('nivel_prioridad', 'CRITICA')}  ·  {c1.get('estado_orden', 'ABIERTA')}",
+            "score": _fmt_dec(float(c1.get("puntaje_prioridad", 100.0)), 1),
+            "prob": _fmt_pct(float(c1.get("prob_incidencia", 0.9937)), 1),
+            "stripe": RGB_RED,
+            "tag_col": RGB_RED,
+            "evidence": "COP $627,1 M (P68)  ·  Recepción 47,8 % vs. Facturación 143,0 %  ·  Proveedor sin registro",
+            "cause": "Sobrefacturación + recepción incompleta",
+            "action": "Acción → Detener exceso facturado (+43 %) y exigir acta física antes del cierre.",
+            "action_col": RGB_EMERALD,
+            "y": 1.58,
+        },
+        {
+            "id": "OC00047048",
+            "tag": f"{c2.get('nivel_prioridad', 'CRITICA')}  ·  {c2.get('estado_orden', 'ABIERTA')}",
+            "score": _fmt_dec(float(c2.get("puntaje_prioridad", 48.43)), 2),
+            "prob": _fmt_pct(float(c2.get("prob_incidencia", 0.4307)), 1),
+            "stripe": RGB_RED,
+            "tag_col": RGB_RED,
+            "evidence": "COP $476,9 M (P57)  ·  Recepción 0,0 % vs. Facturación 93,4 %  ·  Descuadre contable",
+            "cause": "Facturación adelantada sin entrada física + movimiento neto inconsistente",
+            "action": "Acción → Conciliar estado de factura en libro contable y verificar despacho real.",
+            "action_col": RGB_EMERALD,
+            "y": 3.44,
+        },
+        {
+            "id": "OC00000334",
+            "tag": f"{c3.get('nivel_prioridad', 'MEDIA')}  ·  {c3.get('estado_orden', 'CERRADA')} · CALIDAD DATO",
+            "score": _fmt_dec(float(c3.get("puntaje_prioridad", 22.48)), 2),
+            "prob": _fmt_pct(float(c3.get("prob_incidencia", 0.1103)), 1),
+            "stripe": RGB_YELLOW,
+            "tag_col": RGB_YELLOW,
+            "evidence": "COP $1.727,7 M (P95)  ·  Recepción 100 % · Factura 0 %  ·  fecha_orden '2026-13-05'",
+            "cause": "Anomalía estructural capturada por regla híbrida pese a baja probabilidad estadística",
+            "action": "Acción → Corregir fecha inválida en ERP (demuestra por qué el híbrido supera al ML puro).",
+            "action_col": RGB_SKY,
+            "y": 5.30,
+        },
     ]
 
-    for idx, (row, accent, action_bg, lvl_label) in enumerate(cases):
-        left = 0.52 + idx * 4.20
-        delay = idx * 150
-        step = idx + 1
+    for idx, d in enumerate(dossiers):
+        dy = d["y"]
+        dh = 1.66
+        _add_rect(slide, 7.08, dy, 5.63, dh, RGB_PANEL_DARK)
+        _add_rect(slide, 7.08, dy, 0.08, dh, d["stripe"], name=f"anim|c2|{idx + 2}|wipe|{idx * 80}|{5 + idx}")
 
-        _add_card(slide, left, 4.50, 3.89, 2.40, fill_color=BG_NAVY, border_color=HAIRLINE, border_pt=0.65, corner_in=0.14, shadow=True, name=seq.tag("c1", step, "ascend", delay))
-        _add_rect(slide, left + 0.18, 4.62, 0.50, 0.045, accent, name=seq.tag("c1", step, "ascend", delay))
+        # Cabecera izquierda del expediente
+        tf_d_l = _add_textbox(slide, 7.26, dy + 0.08, 3.65, 0.42, name=f"anim|c2|{idx + 5}|fade|{idx * 80}|{8 + idx}")
+        p_id = tf_d_l.paragraphs[0]
+        for txt, sz, col, bld, fnt in (
+            (d["id"], 13.5, RGB_WHITE, True, FONT_DISPLAY),
+            (f"   {d['tag']}", 8.5, d["tag_col"], True, FONT_BODY),
+        ):
+            r = p_id.add_run()
+            r.text = txt
+            r.font.name = fnt
+            r.font.size = Pt(sz)
+            r.font.bold = bld
+            r.font.color.rgb = col
 
-        pill_fg = BG_CARBON if accent == YELLOW else TEXT_WHITE
-        badge = _add_rect(slide, left + 0.18, 4.74, 1.88, 0.26, accent, rounded=True, radius=0.50, name=seq.tag("c1", step, "ascend", delay))
-        tf_b = badge.text_frame
-        tf_b.vertical_anchor = MSO_ANCHOR.MIDDLE
-        pb = tf_b.paragraphs[0]
-        pb.text = f"{lvl_label} · Puntaje {_fmt_es(float(row['puntaje_prioridad']), 1)}"
-        pb.alignment = PP_ALIGN.CENTER
-        pb.font.name = "Bahnschrift"
-        pb.font.size = Pt(8.8)
-        pb.font.bold = True
-        pb.font.color.rgb = pill_fg
-
-        _add_textbox(
-            slide,
-            left + 2.12,
-            4.75,
-            1.59,
-            0.24,
-            text=f"Estado: {row['estado_orden']}",
-            font_size=8.8,
-            color=TEXT_MUTED,
+        # Lectura numérica derecha: Puntaje [0-100] separado de Probabilidad IA
+        tf_d_r = _add_textbox(slide, 10.95, dy + 0.07, 1.65, 0.44, name=f"anim|c2|{idx + 8}|fade|{idx * 80}|{11 + idx}")
+        _add_para(
+            tf_d_r,
+            f"Puntaje {d['score']}",
+            size=11.0,
+            color=RGB_YELLOW if idx < 2 else RGB_WHITE,
             bold=True,
             align=PP_ALIGN.RIGHT,
-            name=seq.tag("c1", step, "ascend", delay),
+            space_after=0,
+            first=True,
         )
-        _add_textbox(
-            slide,
-            left + 0.18,
-            5.06,
-            1.68,
-            0.32,
-            text=str(row["id_orden"]),
-            font_name="Bahnschrift",
-            font_size=15.5,
-            color=TEXT_WHITE,
-            bold=True,
-            name=seq.tag("c1", step, "ascend", delay),
-        )
-        _add_textbox(
-            slide,
-            left + 1.84,
-            5.09,
-            1.87,
-            0.28,
-            text=_format_compact_money_es(float(row["valor_pedido_total"]), str(row["moneda"])),
-            font_name="Bahnschrift",
-            font_size=11.0,
-            color=YELLOW,
-            bold=True,
-            align=PP_ALIGN.RIGHT,
-            name=seq.tag("c1", step, "ascend", delay),
-        )
+        _add_para(tf_d_r, f"Prob. IA {d['prob']}", size=8.4, color=RGB_MUTED, align=PP_ALIGN.RIGHT)
 
-        raw_exp = str(row["explicacion_para_negocio"])
-        recep_pct = _extract_metric(raw_exp, r"recepción al ([0-9]+(?:\.[0-9]+)?%)")
-        fact_pct = _extract_metric(raw_exp, r"facturación al ([0-9]+(?:\.[0-9]+)?%)")
-        pct_moneda = int(round(float(row["percentil_valor_moneda"]) * 100))
-        act = raw_exp.split("Acción: ")[-1].rstrip(".") if "Acción: " in raw_exp else ""
-        if act:
-            act = act[0].upper() + act[1:]
-        r_lbl = reason_human.get(str(row["razon_principal"]), str(row["razon_principal"]))
+        # Evidencia y acción
+        tf_d_b = _add_textbox(slide, 7.26, dy + 0.52, 5.32, 1.08, name=f"anim|c2|{idx + 11}|ascend|{idx * 80}|{14 + idx}")
+        _add_para(tf_d_b, d["cause"], size=9.2, color=RGB_WHITE, bold=True, space_after=2, first=True)
+        _add_para(tf_d_b, d["evidence"], size=8.3, color=RGB_MUTED, space_after=4)
+        _add_para(tf_d_b, d["action"], size=8.5, color=d["action_col"], bold=True)
 
-        _add_textbox(slide, left + 0.18, 5.40, 3.53, 0.24, text=r_lbl, font_size=10.0, color=accent, bold=True, name=seq.tag("c1", step, "ascend", delay))
-
-        # Barra única de 3 métricas separadas por líneas finas (sin sub-tarjetas encajonadas)
-        _add_card(slide, left + 0.18, 5.70, 3.53, 0.52, fill_color=BG_SURFACE, border_color=HAIRLINE, border_pt=0.5, corner_in=0.09, shadow=False, name=seq.tag("c1", step, "ascend", delay))
-        third_chip = ("Facturado", fact_pct) if fact_pct != "0,0%" else ("Percentil", f"P{pct_moneda}")
-        mini_kpis = [
-            ("Prob. IA", f"{_fmt_es(float(row['prob_incidencia']) * 100.0, 1)} %"),
-            ("Recepción", recep_pct.replace("%", " %")),
-            (third_chip[0], third_chip[1].replace("%", " %")),
-        ]
-        sub_w = 3.53 / 3.0
-        for k_idx, (m_lbl, m_val) in enumerate(mini_kpis):
-            mx = left + 0.18 + k_idx * sub_w
-            _add_textbox(slide, mx + 0.04, 5.74, sub_w - 0.08, 0.18, text=m_lbl, font_size=7.8, color=TEXT_MUTED, align=PP_ALIGN.CENTER, name=seq.tag("c1", step, "ascend", delay))
-            _add_textbox(slide, mx + 0.04, 5.93, sub_w - 0.08, 0.24, text=m_val, font_name="Bahnschrift", font_size=10.2, color=TEXT_WHITE, bold=True, align=PP_ALIGN.CENTER, name=seq.tag("c1", step, "ascend", delay))
-            if k_idx < 2:
-                _add_rect(slide, mx + sub_w, 5.78, 0.01, 0.36, HAIRLINE, name=seq.tag("c1", step, "ascend", delay))
-
-        _add_card(slide, left + 0.18, 6.32, 3.53, 0.46, fill_color=action_bg, corner_in=0.09, shadow=False, name=seq.tag("c1", step, "ascend", delay))
-        tb_act = _add_textbox(
-            slide,
-            left + 0.28,
-            6.34,
-            3.33,
-            0.42,
-            text=f"→ {act}.",
-            font_size=8.6,
-            color=TEXT_WHITE,
-            bold=True,
-            name=seq.tag("c1", step, "ascend", delay),
-        )
-        tb_act.text_frame.vertical_anchor = MSO_ANCHOR.MIDDLE
-
-    _add_footer(slide, 4)
     _set_notes(
         slide,
-        "[3:00–4:05] Así pasamos de 27.184 órdenes vigentes a 2.218 operaciones prioritarias para el equipo de cierre.\n"
-        "[INICIO]: Este 8,2 % del universo agrupa las 337 órdenes críticas y $1,02 billones COP (más USD 21,2 M y EUR 4,8 M sin convertir por falta de TRM), dominadas por recepción incompleta y sobrefacturación.\n"
-        "[CLICK 1]: Cada analista recibe puntaje, probabilidad estimada e instrucción concreta: OC00021826 (puntaje 100,0, prob. IA 99,4 %) alerta sobrefacturación al 143 % con recepción al 47,8 %; OC00047048 (puntaje 48,4, prob. IA 43,1 %) dispara alerta de descuadre contable; y OC00000334 (MEDIA, puntaje 22,5) captura la fecha inválida '2026-13-05' antes del cierre.",
+        "Esta lámina responde qué hace el equipo el lunes antes del cierre. De 27.184 órdenes vigentes, la matriz de 1.000 puntos muestra cómo "
+        "apenas el 8,2 % (2.218 órdenes: 337 Críticas y 1.881 Altas) concentra las fallas accionables, mientras el 91,8 % restante es ruido operativo normal. "
+        "Expresamos la exposición por moneda ($1,02 billones en COP, 21,2 M USD y 4,8 M EUR) sin inventar una tasa de cambio. "
+        "Y los tres expedientes prueban la utilidad real: OC00021826 con 143 % facturado, OC00047048 con 93,4 % facturado y cero recepción, "
+        "y OC00000334 de $1,73 mil millones salvada por regla de calidad ante fecha inválida '2026-13-05'.",
     )
 
 
-def _build_slide_5(prs: Presentation) -> None:
-    """Diapositiva 5: Gobierno, línea de tiempo de 5 hitos y conclusión ejecutiva."""
+def _build_slide_5(prs: Presentation, data: dict[str, Any], fig4_path: Path) -> None:
+    """Slide 5: Split Horizontal Editorial (56 % Runway Claro / 44 % Gobierno, Decisiones y Cierre Oscuro)."""
     slide = prs.slides.add_slide(prs.slide_layouts[6])
-    _set_slide_bg(slide, BG_CARBON)
-    seq = _SeqCounter()
-    _add_editorial_header(
-        slide,
-        "04  ·  GOBIERNO, IMPLEMENTACIÓN Y EVOLUCIÓN",
-        [
-            ("De un análisis puntual a un ", "Segoe UI", 21.5, TEXT_WHITE, True),
-            ("sistema recurrente de inteligencia", "Segoe UI", 21.5, EMERALD, True),
-            (" para el cierre mensual", "Segoe UI", 21.5, TEXT_WHITE, True),
-        ],
+    _set_bg(slide, RGB_FOOT)
+
+    # Lienzo superior claro (exacto #F6F5F0 sobre y = 0..4.15)
+    _add_rect(slide, 0.0, 0.0, SLIDE_W, 4.15, RGB_PAPER)
+
+    tf_head = _add_textbox(slide, 0.62, 0.30, 8.65, 0.84, name="anim|auto|1|fade|0|1")
+    _add_para(
+        tf_head,
+        "04  ·  OPERACIÓN FUTURA  ·  MODELO PROPUESTO (PENDIENTE DE DESPLIEGUE)",
+        size=9.5,
+        color=RGB_GOLD_INK,
+        bold=True,
+        space_after=2,
+        first=True,
+    )
+    _add_para(
+        tf_head,
+        "Rutina quincenal hacia producción con gobierno continuo",
+        size=24.0,
+        color=RGB_DARK,
+        bold=True,
+        font=FONT_DISPLAY,
+        line_spacing=1.08,
     )
 
-    # Línea de tiempo operativa superior de 5 hitos exactos (Auto)
-    _add_card(slide, 0.52, 1.20, 12.29, 1.66, fill_color=BG_NAVY, border_color=HAIRLINE, border_pt=0.65, corner_in=0.14, shadow=True, name=seq.tag("auto", 1, "wipe", 40))
-    line_track = _add_rect(slide, 1.35, 1.56, 10.60, 0.035, YELLOW, name=seq.tag("auto", 1, "wipe", 90))
-    _set_linear_gradient(line_track, YELLOW, EMERALD, angle_deg=0.0)
-
-    timeline = [
-        ("D-5", "Alerta temprana", "Corrida --skip-audit (≈9,0 s)", YELLOW, BG_CARBON),
-        ("D-2", "Corte de cierre", "TRM oficial + facturas sin OC", YELLOW, BG_CARBON),
-        ("Cierre", "Revisión focalizada", "Atención de 2.218 órdenes", EMERALD, BG_CARBON),
-        ("Feedback humano", "Captura de hallazgos", "Nuevas etiquetas verificadas", EMERALD, BG_CARBON),
-        ("Monitoreo mensual", "Drift PSI y reentreno", "Vigilancia continua de ratios", TEXT_WHITE, BG_CARBON),
-    ]
-    for idx, (tag, t_title, t_desc, p_bg, p_fg) in enumerate(timeline):
-        cx = 0.68 + idx * 2.41
-        delay = 110 + idx * 90
-        step = idx + 2
-        pw = 1.62 if len(tag) > 10 else 1.24
-        px = cx + (2.30 - pw) / 2.0
-        pill = _add_rect(slide, px, 1.39, pw, 0.34, p_bg, rounded=True, radius=0.50, name=seq.tag("auto", step, "ascend", delay))
-        tf_r = pill.text_frame
-        tf_r.vertical_anchor = MSO_ANCHOR.MIDDLE
-        pr = tf_r.paragraphs[0]
-        pr.text = tag
-        pr.alignment = PP_ALIGN.CENTER
-        pr.font.name = "Bahnschrift"
-        pr.font.size = Pt(9.2)
-        pr.font.bold = True
-        pr.font.color.rgb = p_fg
-
-        _add_textbox(slide, cx, 1.80, 2.30, 0.24, text=t_title, font_size=10.2, color=TEXT_WHITE, bold=True, align=PP_ALIGN.CENTER, name=seq.tag("auto", step, "ascend", delay))
-        _add_textbox(slide, cx, 2.05, 2.30, 0.30, text=t_desc, font_size=8.6, color=TEXT_MUTED, align=PP_ALIGN.CENTER, name=seq.tag("auto", step, "ascend", delay))
-
-    _add_rect(slide, 0.74, 2.45, 11.85, 0.01, HAIRLINE, name=seq.tag("auto", 1, "fade", 200))
-    _add_textbox(
-        slide,
-        0.74,
-        2.53,
-        11.85,
-        0.24,
-        text="Propuesta aún no desplegada en producción  ·  Modo recurrente --skip-audit ≈ 9,0 s (ETL 3,9 s + scoring 5,1 s)  |  Flujo completo con auditoría: 25,3 s.",
-        font_size=8.5,
-        color=TEXT_LIGHT,
-        align=PP_ALIGN.CENTER,
-        name=seq.tag("auto", 1, "fade", 200),
+    _add_rect(slide, 9.48, 0.36, 0.055, 0.72, RGB_EMERALD_DARK, name="anim|auto|2|wipe|50|2")
+    tf_rt = _add_textbox(slide, 9.62, 0.34, 3.12, 0.78, name="anim|auto|2|fade|70|3")
+    _add_para(tf_rt, "Ejecución recurrente ≈ 9,0 s", size=14.0, color=RGB_EMERALD_DARK, bold=True, font=FONT_DISPLAY, space_after=2, first=True)
+    _add_para(
+        tf_rt,
+        f"con --skip-audit  (completo {_fmt_dec(data['bench']['metadata']['total_elapsed_seconds'], 1)} s)",
+        size=9.0,
+        color=RGB_SLATE,
     )
 
-    # Panel izquierdo: Gobierno de IA, validación y limitaciones (Click 1)
-    _add_card(slide, 0.52, 3.00, 6.02, 2.80, fill_color=BG_NAVY, border_color=HAIRLINE, border_pt=0.65, corner_in=0.14, shadow=True, name=seq.tag("c1", 1, "fade", 0))
-    _add_rect(slide, 0.74, 3.14, 0.50, 0.045, EMERALD, name=seq.tag("c1", 1, "fade", 0))
-    _add_textbox(slide, 0.74, 3.24, 5.56, 0.28, text="Gobierno de IA, validación y limitaciones", font_size=12.5, color=TEXT_WHITE, bold=True, name=seq.tag("c1", 1, "fade", 0))
+    # Línea de tiempo operativa dominante
+    _add_picture(slide, fig4_path, 0.55, 1.20, 12.23, 2.85, name="anim|c1|1|fade|0|4")
 
-    gov_items = [
-        ("✓", EMERALD, "Validación independiente:", "diseño modular en DuckDB, SQL y SciPy auditado línea a línea."),
-        ("✓", EMERALD, "Correcciones críticas:", "no deduplicar detalle_facturas y aritmética DECIMAL(38,4) por deriva float64."),
-        ("✓", EMERALD, "15 pruebas pytest:", "unitarias, negativas anti-fuga, 1,32 M filas, E2E y generación de reportes."),
-        ("!", ALERT_RED, "Limitaciones actuales:", "sin TRM oficial, sin etiquetas Oct–Nov y AUC 0,692 en Registro Tardío."),
-    ]
-    for idx, (ico, col, g_lbl, g_txt) in enumerate(gov_items):
-        gy = 3.64 + idx * 0.51
-        _add_textbox(slide, 0.74, gy, 0.26, 0.26, text=ico, font_name="Bahnschrift", font_size=11.0, color=col, bold=True, name=seq.tag("c1", 1, "fade", 0))
-        _add_rich_textbox(
-            slide,
-            1.02,
-            gy,
-            5.30,
-            0.42,
-            runs=[
-                (f"{g_lbl} ", "Segoe UI", 9.3, TEXT_WHITE, True),
-                (g_txt, "Segoe UI", 9.1, TEXT_MUTED, False),
+    # Mitad inferior oscura (#0B111A): 3 columnas abiertas de Gobierno + Decisiones + Alcance
+    _add_rect(slide, 4.52, 4.35, 0.012, 1.98, RGB_RULE_DARK)
+    _add_rect(slide, 8.66, 4.35, 0.012, 1.98, RGB_RULE_DARK)
+
+    cols = [
+        (
+            0.62,
+            3.72,
+            "GOBIERNO DE IA Y LIMITACIONES HONESTAS",
+            RGB_EMERALD,
+            [
+                "• 15 pruebas pytest automatizadas y esquema 0 % fuga.",
+                "• Modelo explicable L2 (22 variables auditables).",
+                "• Aún propuesto (sin despliegue activo en ERP).",
+                "• Registro tardío (AUC 0,692) y ausencia de TRM entre monedas requieren mejora futura.",
             ],
-            name=seq.tag("c1", 1, "fade", 0),
-        )
-
-    # Panel derecho: 4 decisiones pendientes del dueño funcional (Click 1 paso 2)
-    _add_card(slide, 6.78, 3.00, 6.03, 2.80, fill_color=BG_NAVY, border_color=HAIRLINE, border_pt=0.65, corner_in=0.14, shadow=True, name=seq.tag("c1", 2, "fade", 120))
-    _add_rect(slide, 7.00, 3.14, 0.50, 0.045, YELLOW, name=seq.tag("c1", 2, "fade", 120))
-    _add_textbox(slide, 7.00, 3.24, 5.58, 0.28, text="4 decisiones pendientes del dueño funcional", font_size=12.5, color=TEXT_WHITE, bold=True, name=seq.tag("c1", 2, "fade", 120))
-
-    decisions = [
-        ("1", "TRM oficial de cierre:", "tasa autorizada para consolidar exposición en COP, USD y EUR."),
-        ("2", "Cuentas que no admiten recepción:", "4 cuentas en 0 muestran ~78 % con recepciones; validar regla contable."),
-        ("3", "1.200 facturas sin orden ($24,85 mil M):", "confirmar si son gastos sin OC o error de captura (56 descuadres)."),
-        ("4", "Capacidad del equipo de cierre:", "calibrar umbral operativo (8,2 % = 2.218 vs. Top 10 % = 2.718 OC)."),
-    ]
-    for idx, (num, d_lbl, d_txt) in enumerate(decisions):
-        dy = 3.64 + idx * 0.51
-        _add_textbox(slide, 7.00, dy, 0.28, 0.26, text=f"{num}.", font_name="Bahnschrift", font_size=10.5, color=YELLOW, bold=True, name=seq.tag("c1", 2, "fade", 120))
-        _add_rich_textbox(
-            slide,
-            7.28,
-            dy,
-            5.30,
-            0.42,
-            runs=[
-                (f"{d_lbl} ", "Segoe UI", 9.3, TEXT_WHITE, True),
-                (d_txt, "Segoe UI", 9.1, TEXT_MUTED, False),
+        ),
+        (
+            4.72,
+            3.76,
+            "4 DECISIONES PENDIENTES CON EL NEGOCIO",
+            RGB_YELLOW,
+            [
+                "1. Fijar cupo operativo en producción (8,2 % actual vs. capacidad semanal del equipo).",
+                "2. Definir SLA para 337 órdenes críticas y dueño de 1.200 facturas sin OC.",
+                "3. Aprobar TRM corporativa oficial para consolidador multi-moneda.",
+                "4. Asignar responsable de capturar etiquetas reales en el ERP.",
             ],
-            name=seq.tag("c1", 2, "fade", 120),
-        )
+        ),
+        (
+            8.86,
+            3.85,
+            "DISPONIBILIDAD Y ENTREGA INMEDIATA",
+            RGB_SKY,
+            [
+                "• Código modular reproducible en Python + DuckDB sin infraestructura costosa.",
+                "• Salidas listas: CSV priorizado, auxiliares sin OC y reportes JSON auditados.",
+                "• Listo para piloto controlado desde el próximo cierre.",
+            ],
+        ),
+    ]
 
-    # Conclusión ejecutiva contundente (Click 2)
-    _add_card(
-        slide,
-        0.52,
-        5.96,
-        12.29,
-        0.92,
-        fill_color=TINT_CONCLUSION,
-        border_color=EMERALD,
-        border_pt=0.75,
-        corner_in=0.12,
-        shadow=True,
-        name=seq.tag("c2", 1, "ascend", 0),
+    for idx, (cx, cw, ctitle, ccol, bullets) in enumerate(cols):
+        tf_c = _add_textbox(slide, cx, 4.34, cw, 2.02, name=f"anim|c2|{idx + 1}|ascend|{idx * 80}|{5 + idx}")
+        _add_para(tf_c, ctitle, size=9.2, color=ccol, bold=True, space_after=5, first=True)
+        for bullet in bullets:
+            _add_para(tf_c, bullet, size=8.7, color=RGB_MUTED, space_after=3, line_spacing=1.16)
+
+    # Franja final con declaración estratégica memorable
+    _add_rect(slide, 0.62, 6.46, 12.09, 0.015, RGB_RULE_DARK)
+    tf_close = _add_textbox(slide, 0.62, 6.56, 9.80, 0.56, name="anim|c2|4|fade|180|8")
+    _add_para(
+        tf_close,
+        "«Centinela no reemplaza el criterio del auditor: elimina el ruido del 92 % restante para que cada hora proteja el cierre.»",
+        size=12.5,
+        color=RGB_YELLOW,
+        bold=True,
+        first=True,
     )
-    _add_rect(slide, 0.52, 6.12, 0.07, 0.60, YELLOW, name=seq.tag("c2", 1, "ascend", 0))
-    _add_rich_textbox(
-        slide,
-        0.78,
-        6.10,
-        11.82,
-        0.64,
-        runs=[
-            ("CONCLUSIÓN EJECUTIVA  ·  ", "Bahnschrift", 10.5, YELLOW, True),
-            (
-                "Operación Centinela transforma 1,32 millones de registros en decisiones auditables antes del cierre mensual: 0,0 de diferencia contable en 8/8 controles, 100 % de captura de severidad alta en el Top 10 % OOT y un foco accionable de 2.218 órdenes listo para evolucionar a monitoreo continuo.",
-                "Segoe UI",
-                10.2,
-                TEXT_WHITE,
-                False,
-            ),
-        ],
-        name=seq.tag("c2", 1, "ascend", 0),
+    tf_tag = _add_textbox(slide, 10.50, 6.62, 2.21, 0.42, name="anim|c2|5|fade|220|9")
+    _add_para(
+        tf_tag,
+        "OPERACIÓN CENTINELA  ·  2026",
+        size=9.0,
+        color=RGB_DIM,
+        bold=True,
+        align=PP_ALIGN.RIGHT,
+        first=True,
     )
 
-    _add_footer(slide, 5)
     _set_notes(
         slide,
-        "[4:05–5:00] Cerramos con la hoja de ruta propuesta para convertir este análisis en un sistema recurrente de inteligencia mensual.\n"
-        "[INICIO]: La solución aún no está en producción, pero su ejecución recurrente con --skip-audit tarda cerca de 9 segundos (3,9 s de ETL y 5,1 s de scoring) para operar de D-5 a D-2, revisar las 2.218 órdenes en cierre, capturar retroalimentación humana y vigilar drift PSI mes a mes.\n"
-        "[CLICK 1]: Documentamos con transparencia la auditoría de IA, las 15 pruebas pytest, nuestras limitaciones y las 4 decisiones funcionales pendientes, incluida la TRM oficial y la regla de las cuentas sin recepción.\n"
-        "[CLICK 2]: En síntesis: entregamos integridad contable exacta (0,0), 100 % de captura severa en Top 10 % OOT y un foco accionable de 2.218 órdenes para proteger el cierre mensual de Bancolombia.",
+        "Para cerrar, Operación Centinela es hoy una solución propuesta lista para piloto, aún no productiva. Su ciclo de cinco hitos —D-5 corte automático en "
+        "~9 segundos con --skip-audit, D-2 gestión de prioridades, cierre con validación 0,0, captura de feedback real y monitoreo de drift— evita que el modelo "
+        "se degrade en el tiempo. Dejamos transparentadas sus limitaciones actuales (registro tardío con AUC 0,692 y ausencia de TRM entre monedas) y cuatro decisiones "
+        "puntuales que corresponden a los dueños de Compras y Contabilidad antes del despliegue.",
     )
 
 
@@ -1624,22 +1946,26 @@ def _assemble_presentation(
     fig1_path: Path,
     fig2_path: Path,
     fig3_path: Path,
+    fig4_path: Path,
     deck_path: Path,
 ) -> Path:
-    """Ensambla las 5 diapositivas panorámicas en `deck_path` usando las figuras indicadas."""
+    """Ensambla las 5 diapositivas panorámicas en `deck_path` usando las 5 figuras."""
     prs = Presentation()
-    prs.slide_width = Inches(13.333)
-    prs.slide_height = Inches(7.5)
+    prs.slide_width = Inches(SLIDE_W)
+    prs.slide_height = Inches(SLIDE_H)
     _build_slide_1(prs, data, fig0_path)
-    _build_slide_2(prs, data)
-    _build_slide_3(prs, data, fig1_path, fig2_path)
+    _build_slide_2(prs, data, fig1_path)
+    _build_slide_3(prs, data, fig2_path)
     _build_slide_4(prs, data, fig3_path)
-    _build_slide_5(prs)
-
+    _build_slide_5(prs, data, fig4_path)
     deck_path.parent.mkdir(parents=True, exist_ok=True)
     prs.save(str(deck_path))
     return deck_path
 
+
+# ---------------------------------------------------------------------------
+# API pública, COM PowerPoint y CLI
+# ---------------------------------------------------------------------------
 
 def generate_figures_and_presentation(
     docs_dir: Path = DOCS_DIR,
@@ -1648,47 +1974,40 @@ def generate_figures_and_presentation(
     pptx_path: Path | None = None,
     animated_charts: bool = False,
 ) -> dict[str, str]:
-    """Genera las 4 figuras de alta resolución (y GIFs opcionales) y la presentación de 5 diapositivas."""
-    fig_dir = figures_dir or (docs_dir / "figures")
-    deck_path = pptx_path or (docs_dir / "Presentacion_Operacion_Centinela.pptx")
+    """Genera las 5 figuras (y GIFs en 0, 2, 3 si animated_charts=True) y ensambla la presentación."""
+    fig_dir = figures_dir if figures_dir is not None else (docs_dir / "figures")
+    fig_dir.mkdir(parents=True, exist_ok=True)
+    deck_path = pptx_path if pptx_path is not None else (docs_dir / "Operacion_Centinela_Final.pptx")
 
     data = _load_inputs(docs_dir, outputs_dir)
-    fig0 = fig_dir / "fig0_cover_ring.png"
-    fig1 = fig_dir / "fig1_oot_comparison.png"
-    fig2 = fig_dir / "fig2_calibration_deciles.png"
-    fig3 = fig_dir / "fig3_cierre_priorizacion.png"
-
-    fig0_gif = fig_dir / "fig0_cover_ring.gif" if animated_charts else None
-    fig1_gif = fig_dir / "fig1_oot_comparison.gif" if animated_charts else None
-    fig2_gif = fig_dir / "fig2_calibration_deciles.gif" if animated_charts else None
-    fig3_gif = fig_dir / "fig3_cierre_priorizacion.gif" if animated_charts else None
-
-    _generate_fig0_cover_ring(data["res"], data["eval"], fig0, gif_path=fig0_gif)
-    _generate_fig1_oot_comparison(data["eval"], fig1, gif_path=fig1_gif)
-    _generate_fig2_calibration_deciles(data["eval"], fig2, gif_path=fig2_gif)
-    _generate_fig3_cierre_priorizacion(data["res"], fig3, gif_path=fig3_gif)
+    fig0_png, fig0_gif = _generate_fig0_cover_radar(data, fig_dir, animated=animated_charts)
+    fig1_png = _generate_fig1_architecture_sankey(data, fig_dir)
+    fig2_png, fig2_gif = _generate_fig2_model_intelligence(data, fig_dir, animated=animated_charts)
+    fig3_png, fig3_gif = _generate_fig3_risk_concentration(data, fig_dir, animated=animated_charts)
+    fig4_png = _generate_fig4_operational_runway(data, fig_dir)
 
     _assemble_presentation(
         data,
-        fig0_gif or fig0,
-        fig1_gif or fig1,
-        fig2_gif or fig2,
-        fig3_gif or fig3,
+        fig0_gif if (animated_charts and fig0_gif is not None) else fig0_png,
+        fig1_png,
+        fig2_gif if (animated_charts and fig2_gif is not None) else fig2_png,
+        fig3_gif if (animated_charts and fig3_gif is not None) else fig3_png,
+        fig4_png,
         deck_path,
     )
 
     artifacts: dict[str, str] = {
-        "fig0": str(fig0),
-        "fig1": str(fig1),
-        "fig2": str(fig2),
-        "fig3": str(fig3),
+        "fig0": str(fig0_png),
+        "fig1": str(fig1_png),
+        "fig2": str(fig2_png),
+        "fig3": str(fig3_png),
+        "fig4": str(fig4_png),
         "pptx": str(deck_path),
     }
-    if animated_charts:
+    if animated_charts and fig0_gif is not None and fig2_gif is not None and fig3_gif is not None:
         artifacts.update(
             {
                 "fig0_gif": str(fig0_gif),
-                "fig1_gif": str(fig1_gif),
                 "fig2_gif": str(fig2_gif),
                 "fig3_gif": str(fig3_gif),
             }
@@ -1722,51 +2041,88 @@ def apply_native_animations(
     subprocess.run(cmd, check=True)
 
 
+def _normalize_slide_renders(raw_dir: Path, target_dir: Path) -> list[Path]:
+    """Renombra exportaciones `Diapositiva1.PNG`..`5` o `Slide1.PNG`..`5` a `slide_1.png`..`slide_5.png`."""
+    target_dir.mkdir(parents=True, exist_ok=True)
+    exported = sorted(
+        [p for p in raw_dir.iterdir() if p.is_file() and p.suffix.lower() == ".png"],
+        key=lambda p: (int("".join(ch for ch in p.stem if ch.isdigit()) or "999"), p.name),
+    )
+    renders: list[Path] = []
+    for idx, src_png in enumerate(exported, start=1):
+        dst_png = target_dir / f"slide_{idx}.png"
+        shutil.copy2(src_png, dst_png)
+        renders.append(dst_png)
+    return renders
+
+
 def main(argv: list[str] | None = None) -> int:
-    """Punto de entrada CLI para regenerar figuras ejecutivas y presentación."""
-    parser = argparse.ArgumentParser(description="Generador de figuras y presentación — Operación Centinela")
+    """Punto de entrada CLI para generar figuras, presentación animada, PDF y renders QA."""
+    parser = argparse.ArgumentParser(description="Generador ejecutivo — Operación Centinela")
     parser.add_argument("--docs-dir", type=Path, default=DOCS_DIR)
     parser.add_argument("--outputs-dir", type=Path, default=OUTPUTS_DIR)
-    parser.add_argument("--pptx", type=Path, default=DOCS_DIR / "Presentacion_Operacion_Centinela.pptx")
+    parser.add_argument("--pptx", type=Path, default=DOCS_DIR / "Operacion_Centinela_Final.pptx")
     parser.add_argument(
         "--animated-charts",
         action="store_true",
-        help="Genera GIFs animados con ease-out y los incrusta en el PPTX manteniendo PNGs para PDF.",
+        help="Genera GIFs animados sin bucle infinito para láminas 1, 3 y 4 manteniendo PNGs de 350 DPI para PDF.",
     )
     parser.add_argument(
         "--animate",
         action="store_true",
-        help="Aplica animaciones y transiciones nativas en PowerPoint (requiere Office en Windows).",
+        help="Aplica transiciones y animaciones nativas en PowerPoint (requiere Office en Windows).",
     )
     parser.add_argument("--pdf", type=Path, default=None, help="Ruta opcional para exportar PDF con --animate.")
+    parser.add_argument(
+        "--renders-dir",
+        type=Path,
+        default=None,
+        help="Carpeta opcional para exportar `slide_1.png`..`slide_5.png` con --animate.",
+    )
     args = parser.parse_args(argv)
+
     artifacts = generate_figures_and_presentation(
         docs_dir=args.docs_dir,
         outputs_dir=args.outputs_dir,
         pptx_path=args.pptx,
         animated_charts=args.animated_charts,
     )
+
     if args.animate:
         if sys.platform != "win32":
             raise RuntimeError("La opción --animate requiere Microsoft PowerPoint en Windows.")
-        if args.animated_charts and args.pdf is not None:
-            # Animar el PPTX con GIFs y exportar el PDF desde una copia temporal con PNGs a 350 DPI.
+        needs_static_export = args.animated_charts and (args.pdf is not None or args.renders_dir is not None)
+        if needs_static_export:
             apply_native_animations(Path(artifacts["pptx"]))
             data = _load_inputs(args.docs_dir, args.outputs_dir)
             with tempfile.TemporaryDirectory() as tmp_dir:
-                static_deck = Path(tmp_dir) / "static_deck.pptx"
+                tmp_path = Path(tmp_dir)
+                static_deck = tmp_path / "static_deck.pptx"
+                raw_png_dir = (tmp_path / "raw_renders") if args.renders_dir is not None else None
+                if raw_png_dir is not None:
+                    raw_png_dir.mkdir(parents=True, exist_ok=True)
                 _assemble_presentation(
                     data,
                     Path(artifacts["fig0"]),
                     Path(artifacts["fig1"]),
                     Path(artifacts["fig2"]),
                     Path(artifacts["fig3"]),
+                    Path(artifacts["fig4"]),
                     static_deck,
                 )
-                apply_native_animations(static_deck, pdf_path=args.pdf)
+                apply_native_animations(static_deck, pdf_path=args.pdf, qa_png_dir=raw_png_dir)
+                if raw_png_dir is not None and args.renders_dir is not None:
+                    _normalize_slide_renders(raw_png_dir, args.renders_dir)
         else:
-            apply_native_animations(Path(artifacts["pptx"]), pdf_path=args.pdf)
-    print("=== OPERACIÓN CENTINELA — REPORTES Y PRESENTACIÓN (PASO 6) ===")
+            with tempfile.TemporaryDirectory() as tmp_dir:
+                raw_png_dir = (Path(tmp_dir) / "raw_renders") if args.renders_dir is not None else None
+                if raw_png_dir is not None:
+                    raw_png_dir.mkdir(parents=True, exist_ok=True)
+                apply_native_animations(Path(artifacts["pptx"]), pdf_path=args.pdf, qa_png_dir=raw_png_dir)
+                if raw_png_dir is not None and args.renders_dir is not None:
+                    _normalize_slide_renders(raw_png_dir, args.renders_dir)
+
+    print("=== OPERACIÓN CENTINELA — PRESENTACIÓN EJECUTIVA RECONSTRUIDA ===")
     for key, val in artifacts.items():
         print(f"  {key:9s}: {val}")
     return 0
