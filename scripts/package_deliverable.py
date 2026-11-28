@@ -88,7 +88,7 @@ def _validate_extracted_package(extract_root: Path) -> None:
                 raise AssertionError(f"Archivo no permitido dentro del ZIP: {rel}")
 
     res_csv = extract_root / "outputs" / "resultado_priorizacion.csv"
-    with res_csv.open(encoding="utf-8", newline="") as fh:
+    with res_csv.open(encoding="utf-8-sig", newline="") as fh:
         reader = csv.DictReader(fh)
         cols = reader.fieldnames or []
         for col in REQUIRED_PRIORIZACION_COLS:
@@ -99,7 +99,7 @@ def _validate_extracted_package(extract_root: Path) -> None:
         raise AssertionError(f"Se esperaban 27.184 filas en resultado_priorizacion.csv, halladas {n_res}")
 
     fac_csv = extract_root / "outputs" / "facturas_sin_orden.csv"
-    with fac_csv.open(encoding="utf-8", newline="") as fh:
+    with fac_csv.open(encoding="utf-8-sig", newline="") as fh:
         n_fac = sum(1 for _ in csv.DictReader(fh))
     if n_fac != 1200:
         raise AssertionError(f"Se esperaban 1.200 filas en facturas_sin_orden.csv, halladas {n_fac}")

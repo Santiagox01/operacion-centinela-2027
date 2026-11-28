@@ -116,10 +116,10 @@ def _load_inputs(docs_dir: Path, outputs_dir: Path) -> dict[str, Any]:
     model = json.loads((docs_dir / "model_evaluation.json").read_text(encoding="utf-8"))
     bench = json.loads((docs_dir / "pipeline_benchmark.json").read_text(encoding="utf-8"))
 
-    with (outputs_dir / "resultado_priorizacion.csv").open(encoding="utf-8", newline="") as fh:
+    with (outputs_dir / "resultado_priorizacion.csv").open(encoding="utf-8-sig", newline="") as fh:
         priorizacion_rows = list(csv.DictReader(fh))
 
-    with (outputs_dir / "facturas_sin_orden.csv").open(encoding="utf-8", newline="") as fh:
+    with (outputs_dir / "facturas_sin_orden.csv").open(encoding="utf-8-sig", newline="") as fh:
         orphan_rows = list(csv.DictReader(fh))
 
     tier_counts = Counter(r["nivel_prioridad"] for r in priorizacion_rows)

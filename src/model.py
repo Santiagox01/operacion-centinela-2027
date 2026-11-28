@@ -466,11 +466,12 @@ def _build_business_explanation(
     action: str,
 ) -> str:
     """Redacta una explicación clara en español con cifras reales y acción recomendada."""
-    alert_txt = f" Alertas: {'; '.join(alerts)}." if alerts else ""
+    alert_txt = f" Alertas: {' | '.join(alerts)}." if alerts else ""
+    val_fmt = f"{valor_ped:,.0f}".replace(",", ".")
     return (
         f"Riesgo estimado {p_inc * 100.0:.1f}% ({tipo_riesgo}). "
-        f"Estado {estado}; recepción al {ratio_rec_pct:.1f}% y facturación al {ratio_fac_pct:.1f}% "
-        f"sobre {valor_ped:,.0f} {moneda} (percentil {pct_val * 100.0:.0f}% en su moneda)."
+        f"Estado {estado} - recepción al {ratio_rec_pct:.1f}% y facturación al {ratio_fac_pct:.1f}% "
+        f"sobre {val_fmt} {moneda} (percentil {pct_val * 100.0:.0f}% en su moneda)."
         f"{alert_txt} Acción: {action}."
     )
 
@@ -813,7 +814,7 @@ def run_model_validation_and_scoring(
     _validate_output_dataframe(scored_df, expected_rows=len(cierre_df))
 
     output_csv_path.parent.mkdir(parents=True, exist_ok=True)
-    scored_df.to_csv(output_csv_path, index=False, encoding="utf-8")
+    scored_df.to_csv(output_csv_path, index=False, encoding="utf-8-sig")
 
     tier_counts = {
         lvl: int(cnt)

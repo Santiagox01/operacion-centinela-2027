@@ -31,8 +31,8 @@
       "flag_proveedor_bloqueado",
       "percentil_valor_moneda"
     ],
-    "elapsed_seconds": 5.146,
-    "process_rss_mb": 448.68
+    "elapsed_seconds": 5.064,
+    "process_rss_mb": 366.82
   },
   "oot_validation": {
     "val_incidence_rate": 0.1768,

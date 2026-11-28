@@ -98,6 +98,7 @@ def test_multinomial_and_hybrid_scoring_contract() -> None:
     assert scored["puntaje_prioridad"].between(0.0, 100.0).all()
     assert set(scored["nivel_prioridad"]).issubset({"CRITICA", "ALTA", "MEDIA", "BAJA"})
     assert scored["explicacion_para_negocio"].str.len().min() > 40
+    assert not scored["explicacion_para_negocio"].str.contains(r"[;,]").any()
 
     # Verifica alertas determinísticas sobre filas plantadas
     row_descuadre = scored.loc[scored["id_orden"] == "OC00000003"].iloc[0]
@@ -129,11 +130,13 @@ def test_real_oot_model_validation_and_output_contract(tmp_path: Path) -> None:
     assert per_cls["SOBREFACTURACION"]["roc_auc"] > 0.98
     assert per_cls["RECEPCION_INCOMPLETA"]["roc_auc"] > 0.90
 
+    assert out_csv.read_bytes().startswith(b"\xef\xbb\xbf")
     res = pd.read_csv(out_csv)
     assert len(res) == 27_184
     assert res["id_orden"].nunique() == 27_184
     assert res["puntaje_prioridad"].is_monotonic_decreasing
     assert set(res["nivel_prioridad"]).issubset({"CRITICA", "ALTA", "MEDIA", "BAJA"})
+    assert not res["explicacion_para_negocio"].str.contains(r"[;,]").any()
     for col in PLANTILLA_COLUMNS:
         assert not res[col].isna().any()
 
