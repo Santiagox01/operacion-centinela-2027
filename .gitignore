@@ -27,6 +27,7 @@ outputs/*.csv
 # Packaging, secrets & OS/editor files
 *.zip
 .env
+~$*
 .DS_Store
 Thumbs.db
 .vscode/
