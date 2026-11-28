@@ -48,7 +48,7 @@ Durante el cierre mensual de compras (órdenes, posiciones, recepciones, factura
 Se combinó una **Regresión Logística Multinomial L2 (4 clases)** (`SIN_INCIDENCIA`, `REGISTRO_TARDIO`, `RECEPCION_INCOMPLETA`, `SOBREFACTURACION`, en NumPy + SciPy L-BFGS-B con 22 variables sin *leakage*) con una capa transparente de negocio en `[0, 100]`:
 `puntaje = min(100, 70·P(incidencia) + 20·P(SOBREFACT) + 8·P(REC_INCOMP) + min(15, alertas_contables/calidad) + 5·percentil_moneda)`.
 
-| Modelo evaluado OOT (Ene–Jul → Ago–Sep 2026, n=27,368) | ROC-AUC | PR-AUC | P@5% (Lift) | P@10% (Lift) | Recall Sev. Alta @10% |
+| Modelo evaluado OOT (Ene–Jul → Ago–Sep 2026, n=27,368) | ROC-AUC Binario | PR-AUC | P@5% (Lift) | P@10% (Lift) | Recall Sev. Alta @10% |
 |---|---:|---:|---:|---:|---:|
 | `baseline_riesgo_maestro` | 0.4979 | 0.1789 | 18.93% (1.07x) | 18.35% (1.04x) | 9.55% |
 | `reglas_negocio` | 0.6632 | 0.3235 | 44.37% (2.51x) | 39.22% (2.22x) | 99.09% |
@@ -56,7 +56,7 @@ Se combinó una **Regresión Logística Multinomial L2 (4 clases)** (`SIN_INCIDE
 | `logreg_multinomial_4clases` | 0.6693 | 0.3282 | 47.59% (2.69x) | 39.40% (2.23x) | 100.00% |
 | **`hibrido_final`** | **0.6661** | **0.3278** | **47.30% (2.68x)** | **39.80% (2.25x)** | **100.00%** |
 
-- **AUC OOT por clase:** `SOBREFACTURACION = 0.9939` (398/398 en el decil superior), `RECEPCION_INCOMPLETA = 0.9155`, `REGISTRO_TARDIO = 0.6920`. Confirma que `riesgo_maestro` del maestro no predice el riesgo real del caso (`AUC = 0.4979`).
+- **ROC-AUC One-vs-Rest (OvR) por clase OOT:** `SOBREFACTURACION = 0.9939` (`398/398` sobrefacturaciones en Decil 10: `148 ALTA + 250 MEDIA`), `RECEPCION_INCOMPLETA = 0.9155`, `REGISTRO_TARDIO = 0.6920`. Aparte, el `100.00%` de `Recall Sev. Alta @10%` mide las `220` filas `target_severidad = ALTA` (`149` incidencias + `71` alertas fuente). Confirma que `riesgo_maestro` no predice el riesgo real (`ROC-AUC Binario = 0.4979`).
 - **Resultado en `CIERRE_OCT_NOV` (`27,184` órdenes):** `CRITICA`: **337** (1.24%), `ALTA`: **1,881** (6.92%), `MEDIA`: **7,173** (26.39%), `BAJA`: **17,793** (65.45%). Las **2,218 órdenes** `CRITICA + ALTA` (8.16%) concentran los casos críticos por `RECEPCION_INCOMPLETA` (1,008), `SOBREFACTURACION` (641), ambos (247), `FACTURADO_SIN_RECEPCION` (188), `DESCUADRE_CONTABLE` (127) y `ANOMALIA_CALIDAD_DATO` (7).
 
 ---
@@ -73,7 +73,8 @@ Los **8 controles** de `src/etl.py` ejecutados en aritmética exacta `DECIMAL(38
 pip install -r requirements.txt
 python -m src.pipeline                # Auditoría + ETL SQL + Validación OOT + Scoring (25.3s)
 python -m src.pipeline --skip-audit   # Modo recurrente de cierre (~9.0s)
-python -m src.reporting               # Genera figuras en docs/figures/ y presentación PPTX
+python -m src.reporting --animated-charts --animate --pptx docs/Operacion_Centinela_Final.pptx --pdf docs/Operacion_Centinela_Final.pdf  # Genera figuras, PPTX animado y PDF
+python scripts/package_deliverable.py  # Empaqueta y valida Jaramillo_Santiago_Operacion_Centinela.zip
 python -m pytest -v                   # Ejecuta suite completa de pruebas automatizadas
 ```
 

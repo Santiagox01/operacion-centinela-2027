@@ -1413,10 +1413,6 @@ def _add_slide_header(
     )
 
 
-def _set_notes(slide: Any, notes: str) -> None:
-    slide.notes_slide.notes_text_frame.text = notes
-
-
 # ---------------------------------------------------------------------------
 # Construcción de las 5 Diapositivas Refinadas (Composiciones Preservadas)
 # ---------------------------------------------------------------------------
@@ -1486,16 +1482,6 @@ def _build_slide_1(prs: Presentation, data: dict[str, Any], fig0_path: Path) -> 
 
     _add_picture(slide, fig0_path, 7.02, 0.40, 6.15, 6.70, name="anim|auto|2|zoom|60|9")
 
-    _set_notes(
-        slide,
-        "[Tiempo: 0:45 | 0:00–0:45]\n"
-        "Operación Centinela convierte 1,32 millones de registros de compras, recepciones, facturas y movimientos contables "
-        "en una lista priorizada antes del cierre mensual. Es clave distinguir dos universos temporales: en validación fuera de tiempo "
-        "(agosto–septiembre, n = 27.368 órdenes), el modelo captura 220/220 casos de severidad ALTA en el Top 10 % "
-        "(y concentra 398 de 398 sobrefacturaciones en el Decil 10). En la cohorte operativa de cierre (octubre–noviembre, n = 27.184 órdenes), "
-        "las reglas y el puntaje concentran la revisión en 2.218 órdenes críticas y altas, equivalentes al 8,2 % del cierre.",
-    )
-
 
 def _build_slide_2(prs: Presentation, data: dict[str, Any], fig1_path: Path) -> None:
     """Slide 2: Identidad Carbón Oscuro + Sankey Nítido + Sello 8/8 + 4 Hallazgos Integrados."""
@@ -1539,15 +1525,6 @@ def _build_slide_2(prs: Presentation, data: dict[str, Any], fig1_path: Path) -> 
         tf_f = _add_textbox(slide, fx, 6.08, col_w, 1.16, name=f"anim|c2|{idx + 5}|ascend|{idx * 70}|{9 + idx}")
         _add_para(tf_f, title_f, size=10.3 if idx == 2 else 11.0, color=RGB_WHITE, bold=True, space_after=3, first=True)
         _add_para(tf_f, body_f, size=9.0 if idx == 2 else 9.1, color=RGB_LIGHT, line_spacing=1.18)
-
-    _set_notes(
-        slide,
-        "[Tiempo: 1:00 | 0:45–1:45]\n"
-        "Ningún modelo es fiable sobre tablas mal conciliadas. El flujo muestra cómo integramos 1.320.698 registros de 10 fuentes en DuckDB "
-        "en 3,9 segundos: depuramos 1.051 duplicados exactos de llave primaria sin eliminar las 18.243 líneas idénticas de detalle_facturas porque reconcilian "
-        "las 75.000 facturas. Preservamos deliberadamente 4 anomalías como alertas de calidad (' OC00000445', fecha '2026-13-05', recepción -2,0 y proveedor 'P9999999'), "
-        "aislamos 1.200 facturas sin orden ($24,85 mil millones COP y 56 descuadres) fuera del ABT y aprobamos 8/8 controles contables con diferencia 0,0 y cero fuga temporal.",
-    )
 
 
 def _build_slide_3(prs: Presentation, data: dict[str, Any], fig2_path: Path) -> None:
@@ -1656,17 +1633,6 @@ def _build_slide_3(prs: Presentation, data: dict[str, Any], fig2_path: Path) -> 
         f"ETL SQL {_fmt_dec(bench_stages['2_etl_sql_duckdb'], 1)} s  ·  Auditoría {_fmt_dec(bench_stages['1_audit'], 1)} s  ·  Total {_fmt_dec(data['bench']['metadata']['total_elapsed_seconds'], 1)} s (448,7 MB)",
         size=8.6,
         color=RGB_MUTED,
-    )
-
-    _set_notes(
-        slide,
-        "[Tiempo: 1:10 | 1:45–2:55]\n"
-        "Evaluado en meses futuros reales (agosto–septiembre, n = 27.368 órdenes), la columna ROC BIN. reporta el ROC-AUC binario global "
-        "OOT (cualquier incidencia vs. sin incidencia): 0,498 en el riesgo maestro frente a 0,666 en el Híbrido Centinela y 0,670 en la logística binaria. "
-        "En contraste, los AUC del panel derecho (0,994 en sobrefacturación, 0,916 en recepción incompleta y 0,692 en registro tardío) son ROC-AUC One-vs-Rest "
-        "por clase sobre las probabilidades multinomiales. Además diferenciamos con rigor dos universos: el salto de 10,5x (9,6 % a 100,0 %) captura las 220 filas "
-        "con severidad ALTA en OOT (149 incidencias positivas más 71 alertas de fuente), distinto de los 398/398 casos de sobrefacturación en Decil 10 "
-        "(148 de severidad ALTA y 250 MEDIA), con Precisión @10 % de 39,8 % (2,25x sobre azar). Separamos Puntaje [0–100] de P(incidencia) y optimizamos el modelado 6,2x a 5,1 s.",
     )
 
 
@@ -1808,16 +1774,6 @@ def _build_slide_4(prs: Presentation, data: dict[str, Any], fig3_path: Path) -> 
         _add_para(tf_d_b, d["evidence"], size=8.8, color=RGB_LIGHT, space_after=4)
         _add_para(tf_d_b, d["action"], size=8.9, color=d["action_col"], bold=True)
 
-    _set_notes(
-        slide,
-        "[Tiempo: 1:10 | 2:55–4:05]\n"
-        "Esta lámina responde qué hace el equipo el lunes antes del cierre. De 27.184 órdenes vigentes, la matriz de 1.000 puntos muestra cómo "
-        "apenas el 8,2 % (2.218 órdenes: 337 Críticas y 1.881 Altas) concentra la prioridad alta y crítica pre-cierre. "
-        "Expresamos la exposición por moneda ($1,02 billones en COP, 21,2 M USD y 4,8 M EUR) sin inventar una tasa de cambio. "
-        "Y los tres expedientes reales distinguen explícitamente Puntaje operativo [0–100] de Probabilidad IA: OC00021826 (puntaje 100,0 vs. 99,4 %), "
-        "OC00047048 (48,43 vs. 43,1 %) y OC00000334 ($1,73 mil M, puntaje 22,48 vs. 11,0 % por fecha inválida '2026-13-05').",
-    )
-
 
 def _build_slide_5(prs: Presentation, data: dict[str, Any], fig4_path: Path) -> None:
     """Slide 5: Rutina Mensual de Cierre (Zona Superior Carbón + Bloque Inferior Integrado)."""
@@ -1917,15 +1873,6 @@ def _build_slide_5(prs: Presentation, data: dict[str, Any], fig4_path: Path) -> 
         bold=True,
         align=PP_ALIGN.RIGHT,
         first=True,
-    )
-
-    _set_notes(
-        slide,
-        "[Tiempo: 0:55 | 4:05–5:00  |  Exposición total: 5:00 min]\n"
-        "Para cerrar, Operación Centinela es hoy una solución propuesta lista para piloto controlado, aún no productiva. Su rutina mensual "
-        "de cierre —D-5 ejecución recurrente en ≈9,0 segundos (ETL 3,9 s + modelo 5,1 s con --skip-audit; 25,3 s con auditoría completa), "
-        "D-2 revisión priorizada, bloqueo contable 0,0 en cierre, captura de feedback real y monitoreo de drift— evita la degradación del modelo. "
-        "Dejamos claras las limitaciones actuales (registro tardío con ROC-AUC One-vs-Rest 0,692 y falta de TRM entre monedas) y cuatro decisiones pendientes con el negocio.",
     )
 
 

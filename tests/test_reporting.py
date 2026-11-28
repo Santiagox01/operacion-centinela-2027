@@ -48,8 +48,8 @@ def test_generate_figures_and_five_slide_presentation(tmp_path: Path) -> None:
     for idx, slide in enumerate(prs.slides, start=1):
         texts = [s.text_frame.text.strip() for s in slide.shapes if s.has_text_frame and s.text_frame.text.strip()]
         assert len(texts) >= 2, f"La diapositiva {idx} tiene pocos bloques de texto."
-        notes = slide.notes_slide.notes_text_frame.text.strip()
-        assert len(notes) > 60, f"Faltan notas de orador en la diapositiva {idx}."
+        notes = slide.notes_slide.notes_text_frame.text.strip() if slide.has_notes_slide else ""
+        assert notes == "", f"La diapositiva {idx} no debe llevar guion incrustado en notas."
         anim_shapes = [s for s in slide.shapes if getattr(s, "name", "").startswith("anim|")]
         assert len(anim_shapes) >= 2, f"Faltan formas etiquetadas anim| en diapositiva {idx}."
         pic_counts.append(sum(1 for s in slide.shapes if s.shape_type == 13))
