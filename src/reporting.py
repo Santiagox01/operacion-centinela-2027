@@ -1,6 +1,8 @@
-"""Generación de gráficos ejecutivos (350 DPI) y presentación de 5 diapositivas (Paso 6).
+"""Generación de gráficos ejecutivos (350 DPI + GIFs animados) y presentación de 5 diapositivas (Paso 6).
 
-Construye 4 figuras limpias con Matplotlib y una presentación panorámica 16:9
+Construye 4 figuras limpias con Matplotlib en doble salida: PNG estático de alta
+resolución (350 DPI, para PDF e impresión) y GIF animado con suavizado cúbico de
+reproducción única (para exposición en vivo), además de una presentación 16:9
 (`docs/Presentacion_Operacion_Centinela.pptx`) con identidad visual inspirada en
 Bancolombia, cero sombras por defecto de Office, etiquetas semánticas de animación
 nativa (`anim|<grupo>|<paso>|<efecto>|<delay_ms>|<seq>`) y notas de orador para
@@ -13,8 +15,9 @@ import argparse
 import json
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 import matplotlib
 matplotlib.use("Agg")
@@ -22,6 +25,7 @@ import matplotlib.patches as mpatches
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
+from PIL import Image
 from pptx import Presentation
 from pptx.dml.color import RGBColor
 from pptx.enum.shapes import MSO_SHAPE
@@ -34,8 +38,6 @@ from src.config import DOCS_DIR, OUTPUTS_DIR, PROJECT_ROOT
 
 # Paleta editorial Bancolombia
 OBSIDIAN = RGBColor(0x2C, 0x2A, 0x29)
-DARK_GEOM_OUTER = RGBColor(0x32, 0x2F, 0x2E)
-DARK_GEOM_INNER = RGBColor(0x36, 0x33, 0x32)
 DARK_SURFACE = RGBColor(0x38, 0x35, 0x34)
 DARK_BORDER = RGBColor(0x4E, 0x4B, 0x49)
 YELLOW = RGBColor(0xFD, 0xDA, 0x24)
@@ -142,28 +144,6 @@ def _add_rect(
     return _tag_shape(_disable_shadow(shp), name)
 
 
-def _add_oval(
-    slide: Any,
-    left: float,
-    top: float,
-    width: float,
-    height: float,
-    fill_color: RGBColor,
-    border_color: RGBColor | None = None,
-    border_pt: float = 0.75,
-) -> Any:
-    """Agrega un círculo/óvalo decorativo plano sin sombra para profundidad visual."""
-    shp = slide.shapes.add_shape(MSO_SHAPE.OVAL, Inches(left), Inches(top), Inches(width), Inches(height))
-    shp.fill.solid()
-    shp.fill.fore_color.rgb = fill_color
-    if border_color is None:
-        shp.line.fill.background()
-    else:
-        shp.line.color.rgb = border_color
-        shp.line.width = Pt(border_pt)
-    return _disable_shadow(shp)
-
-
 def _add_textbox(
     slide: Any,
     left: float,
@@ -208,8 +188,91 @@ def _load_inputs(docs_dir: Path, outputs_dir: Path) -> dict[str, Any]:
     }
 
 
-def _generate_fig0_cover_ring(res_df: pd.DataFrame, eval_rep: dict[str, Any], out_path: Path) -> None:
-    """Gráfico 0 (Portada): Anillos concéntricos transparentes para modo oscuro."""
+def _ease_out_cubic(t: float) -> float:
+    """Curva de aceleración cúbica con desaceleración suave al final."""
+    t_c = max(0.0, min(1.0, float(t)))
+    return 1.0 - (1.0 - t_c) ** 3
+
+
+def _staggered_progress(global_t: float, idx: int, total: int, span: float = 0.62) -> float:
+    """Calcula el progreso escalonado [0, 1] para barras en cascada."""
+    start = (1.0 - span) * (idx / max(total - 1, 1))
+    local = (global_t - start) / span
+    return _ease_out_cubic(local)
+
+
+def _figure_to_rgb_image(fig: matplotlib.figure.Figure) -> Image.Image:
+    """Captura el lienzo de Matplotlib como imagen PIL RGB de dimensiones fijas."""
+    fig.canvas.draw()
+    rgba = np.asarray(fig.canvas.buffer_rgba())
+    return Image.fromarray(rgba, mode="RGBA").convert("RGB")
+
+
+def _save_single_play_gif(
+    frames: list[Image.Image],
+    out_path: Path,
+    frame_ms: int = 40,
+    preview_first_ms: int = 20,
+    final_hold_ms: int = 120,
+) -> None:
+    """Guarda un GIF de reproducción única (sin NETSCAPE2.0) con vista previa completa en Frame 0."""
+    # Frame 0 muestra la gráfica completa en Vista Normal/miniaturas y dura 20 ms bajo el Fade inicial.
+    ordered = [frames[-1]] + frames
+    durations = [preview_first_ms] + [frame_ms] * (len(frames) - 1) + [final_hold_ms]
+    q_frames = [
+        img.quantize(colors=256, method=Image.Quantize.FASTOCTREE, dither=Image.Dither.NONE)
+        for img in ordered
+    ]
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    # Se omite `loop` a propósito para evitar bucles infinitos y detenerse en el fotograma final.
+    q_frames[0].save(
+        out_path,
+        format="GIF",
+        save_all=True,
+        append_images=q_frames[1:],
+        duration=durations,
+        optimize=True,
+        disposal=2,
+    )
+
+
+def _export_chart_assets(
+    draw_fn: Callable[[matplotlib.figure.Figure, float], None],
+    figsize: tuple[float, float],
+    facecolor: str,
+    png_path: Path,
+    gif_path: Path | None = None,
+    n_frames: int = 42,
+    png_dpi: int = 350,
+    gif_dpi: int = 160,
+    frame_ms: int = 40,
+) -> None:
+    """Renderiza el PNG estático de alta resolución y, si se solicita, su GIF animado."""
+    png_path.parent.mkdir(parents=True, exist_ok=True)
+    fig_png = plt.figure(figsize=figsize, dpi=png_dpi, facecolor=facecolor)
+    draw_fn(fig_png, 1.0)
+    fig_png.savefig(png_path, dpi=png_dpi, facecolor=facecolor)
+    plt.close(fig_png)
+
+    if gif_path is not None:
+        fig_anim = plt.figure(figsize=figsize, dpi=gif_dpi, facecolor=facecolor)
+        frames: list[Image.Image] = []
+        for t in np.linspace(0.0, 1.0, n_frames):
+            fig_anim.clear()
+            fig_anim.patch.set_facecolor(facecolor)
+            draw_fn(fig_anim, float(t))
+            frames.append(_figure_to_rgb_image(fig_anim))
+        plt.close(fig_anim)
+        _save_single_play_gif(frames, gif_path, frame_ms=frame_ms)
+
+
+def _generate_fig0_cover_ring(
+    res_df: pd.DataFrame,
+    eval_rep: dict[str, Any],
+    png_path: Path,
+    gif_path: Path | None = None,
+) -> None:
+    """Gráfico 0 (Portada): Anillos concéntricos y geometría oscura integrados."""
     total = len(res_df)
     n_crit = int((res_df["nivel_prioridad"] == "CRITICA").sum())
     n_alta = int((res_df["nivel_prioridad"] == "ALTA").sum())
@@ -219,44 +282,56 @@ def _generate_fig0_cover_ring(res_df: pd.DataFrame, eval_rep: dict[str, Any], ou
     pct_alta = n_alta / total * 100.0
     alta_rec = eval_rep["oot_validation"]["models_comparison"]["hibrido_final"]["alta_severity_recall_at_10pct"] * 100.0
 
-    fig, ax = plt.subplots(figsize=(4.6, 4.6))
-    fig.patch.set_alpha(0.0)
-    ax.patch.set_alpha(0.0)
+    def _draw(fig: matplotlib.figure.Figure, progress: float) -> None:
+        ax = fig.add_subplot(111)
+        fig.subplots_adjust(left=0.0, right=1.0, top=1.0, bottom=0.0)
+        ax.set_facecolor(HEX_OBSIDIAN)
 
-    ax.add_patch(mpatches.Wedge((0, 0), 0.96, 0, 360, width=0.11, facecolor=HEX_DARK_TRACK, edgecolor="none"))
-    ax.add_patch(mpatches.Wedge((0, 0), 0.96, 90 - 360 * (alta_rec / 100.0), 90, width=0.11, facecolor=HEX_TEAL, edgecolor="none"))
+        # Círculos geométricos concéntricos dentro de la figura para evitar halos en GIF
+        ax.add_patch(mpatches.Circle((0, 0), 1.18, facecolor="#322F2E", edgecolor="#4E4B49", linewidth=0.9))
+        ax.add_patch(mpatches.Circle((0, 0), 1.03, facecolor="#363332", edgecolor="none"))
 
-    ax.add_patch(mpatches.Wedge((0, 0), 0.78, 0, 360, width=0.14, facecolor=HEX_DARK_TRACK, edgecolor="none"))
-    ang_crit = 360.0 * (pct_crit / 100.0)
-    ang_alta = 360.0 * (pct_alta / 100.0)
-    ax.add_patch(mpatches.Wedge((0, 0), 0.78, 90 - ang_crit, 90, width=0.14, facecolor=HEX_CORAL, edgecolor="none"))
-    ax.add_patch(mpatches.Wedge((0, 0), 0.78, 90 - ang_crit - ang_alta, 90 - ang_crit, width=0.14, facecolor=HEX_YELLOW, edgecolor="none"))
+        ax.add_patch(mpatches.Wedge((0, 0), 0.92, 0, 360, width=0.10, facecolor=HEX_DARK_TRACK, edgecolor="none"))
+        ax.add_patch(mpatches.Wedge((0, 0), 0.75, 0, 360, width=0.13, facecolor=HEX_DARK_TRACK, edgecolor="none"))
 
-    ax.text(0, 0.14, f"{pct_focus:.1f}%", ha="center", va="center", fontsize=34, fontweight="bold", color=HEX_YELLOW, fontname="Bahnschrift")
-    ax.text(0, -0.09, f"{n_focus:,} órdenes", ha="center", va="center", fontsize=12.5, fontweight="bold", color="white", fontname="Segoe UI")
-    ax.text(0, -0.25, "concentran el foco\nCRÍTICA + ALTA", ha="center", va="center", fontsize=9.5, color="#D5D2CD", fontname="Segoe UI")
+        e = _ease_out_cubic(progress)
+        if e > 0.005:
+            theta_teal = 360.0 * (alta_rec / 100.0) * e
+            ax.add_patch(mpatches.Wedge((0, 0), 0.92, 90.0 - theta_teal, 90.0, width=0.10, facecolor=HEX_TEAL, edgecolor="none"))
 
-    legend_items = [
-        (HEX_TEAL, f"{alta_rec:.0f}% Sev. Alta @10%"),
-        (HEX_YELLOW, f"{pct_alta:.1f}% Alta ({n_alta:,})"),
-        (HEX_CORAL, f"{pct_crit:.1f}% Crítica ({n_crit})"),
-    ]
-    xs = [-1.02, 0.02, 1.02]
-    for (col, lbl), xpos in zip(legend_items, xs):
-        ha_align = "left" if xpos < -0.5 else ("center" if xpos < 0.5 else "right")
-        ax.text(xpos, -1.12, f"● {lbl}", ha=ha_align, va="center", fontsize=8.4, fontweight="bold", color=col, fontname="Segoe UI")
+            ang_crit = 360.0 * (pct_crit / 100.0) * e
+            ang_alta = 360.0 * (pct_alta / 100.0) * e
+            ax.add_patch(mpatches.Wedge((0, 0), 0.75, 90.0 - ang_crit, 90.0, width=0.13, facecolor=HEX_CORAL, edgecolor="none"))
+            ax.add_patch(mpatches.Wedge((0, 0), 0.75, 90.0 - ang_crit - ang_alta, 90.0 - ang_crit, width=0.13, facecolor=HEX_YELLOW, edgecolor="none"))
 
-    ax.set_xlim(-1.08, 1.08)
-    ax.set_ylim(-1.24, 1.04)
-    ax.set_aspect("equal")
-    ax.axis("off")
-    plt.tight_layout(pad=0.1)
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    fig.savefig(out_path, dpi=350, transparent=True, bbox_inches="tight")
-    plt.close(fig)
+        ax.text(0, 0.14, f"{pct_focus * e:.1f}%", ha="center", va="center", fontsize=34, fontweight="bold", color=HEX_YELLOW, fontname="Bahnschrift")
+        ax.text(0, -0.09, f"{int(round(n_focus * e)):,} órdenes", ha="center", va="center", fontsize=12.5, fontweight="bold", color="white", fontname="Segoe UI")
+        ax.text(0, -0.25, "concentran el foco\nCRÍTICA + ALTA", ha="center", va="center", fontsize=9.5, color="#D5D2CD", fontname="Segoe UI")
+
+        leg_alpha = max(0.0, min(1.0, (progress - 0.60) / 0.35))
+        legend_items = [
+            (HEX_TEAL, f"{alta_rec:.0f}% Sev. Alta @10%"),
+            (HEX_YELLOW, f"{pct_alta:.1f}% Alta ({n_alta:,})"),
+            (HEX_CORAL, f"{pct_crit:.1f}% Crítica ({n_crit})"),
+        ]
+        xs = [-1.12, 0.02, 1.12]
+        for (col, lbl), xpos in zip(legend_items, xs):
+            ha_align = "left" if xpos < -0.5 else ("center" if xpos < 0.5 else "right")
+            ax.text(xpos, -1.24, f"● {lbl}", ha=ha_align, va="center", fontsize=8.4, fontweight="bold", color=col, fontname="Segoe UI", alpha=leg_alpha)
+
+        ax.set_xlim(-1.26, 1.26)
+        ax.set_ylim(-1.32, 1.20)
+        ax.set_aspect("equal")
+        ax.axis("off")
+
+    _export_chart_assets(_draw, (4.6, 4.6), HEX_OBSIDIAN, png_path, gif_path=gif_path, n_frames=42, frame_ms=40)
 
 
-def _generate_fig1_oot_comparison(eval_rep: dict[str, Any], out_path: Path) -> None:
+def _generate_fig1_oot_comparison(
+    eval_rep: dict[str, Any],
+    png_path: Path,
+    gif_path: Path | None = None,
+) -> None:
     """Gráfico 1: Comparación OOT minimalista (ROC-AUC y Captura Sev. Alta @10%)."""
     cmp_data = eval_rep["oot_validation"]["models_comparison"]
     order_keys = [
@@ -270,141 +345,168 @@ def _generate_fig1_oot_comparison(eval_rep: dict[str, Any], out_path: Path) -> N
     aucs = [cmp_data[k]["roc_auc"] for k, _ in order_keys]
     alta_r = [cmp_data[k]["alta_severity_recall_at_10pct"] * 100.0 for k, _ in order_keys]
     colors = [HEX_CORAL, HEX_GRAY_BAR, HEX_MID_BAR, HEX_INDIGO, HEX_TEAL]
-
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(6.5, 4.1), sharey=True, facecolor="white")
     y_pos = np.arange(len(labels))
 
-    bars1 = ax1.barh(y_pos, aucs, color=colors, height=0.54)
-    ax1.axvline(0.50, color=HEX_CORAL, linestyle="--", linewidth=1.2)
-    ax1.text(0.505, -0.60, "Azar 0.50", fontsize=8.5, fontweight="bold", color=HEX_CORAL, fontname="Segoe UI")
-    ax1.set_xlim(0.0, 0.84)
-    ax1.set_ylim(4.55, -0.82)
-    ax1.set_title("ROC-AUC OOT (Ago–Sep)", fontsize=10.5, fontweight="bold", color=HEX_OBSIDIAN, fontname="Segoe UI", pad=8)
-    ax1.set_yticks(y_pos)
-    ax1.set_yticklabels(labels, fontsize=9, color=HEX_OBSIDIAN, fontname="Segoe UI")
-    ax1.grid(axis="x", alpha=0.20, linestyle=":")
-    for i, (b, val) in enumerate(zip(bars1, aucs)):
-        fw = "bold" if i in (0, 4) else "normal"
-        col = HEX_TEAL if i == 4 else (HEX_CORAL if i == 0 else HEX_OBSIDIAN)
-        ax1.text(val + 0.015, b.get_y() + b.get_height() / 2, f"{val:.3f}", va="center", fontsize=9.2, fontweight=fw, color=col, fontname="Bahnschrift")
+    def _draw(fig: matplotlib.figure.Figure, progress: float) -> None:
+        ax1 = fig.add_subplot(1, 2, 1)
+        ax2 = fig.add_subplot(1, 2, 2, sharey=ax1)
+        fig.subplots_adjust(left=0.22, right=0.97, top=0.88, bottom=0.11, wspace=0.18)
 
-    bars2 = ax2.barh(y_pos, alta_r, color=colors, height=0.54)
-    ax2.set_xlim(0.0, 124.0)
-    ax2.set_title("Captura Sev. Alta @Top 10%", fontsize=10.5, fontweight="bold", color=HEX_OBSIDIAN, fontname="Segoe UI", pad=8)
-    ax2.grid(axis="x", alpha=0.20, linestyle=":")
-    for i, (b, val) in enumerate(zip(bars2, alta_r)):
-        fw = "bold" if i in (0, 4) else "normal"
-        col = HEX_TEAL if i == 4 else (HEX_CORAL if i == 0 else HEX_OBSIDIAN)
-        ax2.text(val + 2.2, b.get_y() + b.get_height() / 2, f"{val:.1f}%", va="center", fontsize=9.2, fontweight=fw, color=col, fontname="Bahnschrift")
+        scales = [_staggered_progress(progress, i, len(labels), span=0.62) for i in range(len(labels))]
+        aucs_cur = [val * sc for val, sc in zip(aucs, scales)]
+        alta_cur = [val * sc for val, sc in zip(alta_r, scales)]
 
-    for ax in (ax1, ax2):
-        ax.set_facecolor("white")
-        ax.spines["top"].set_visible(False)
-        ax.spines["right"].set_visible(False)
-        ax.spines["left"].set_color("#D8D6D0")
-        ax.spines["bottom"].set_color("#D8D6D0")
-        ax.tick_params(colors=HEX_SLATE, labelsize=8.5)
-    ax1.tick_params(axis="y", colors=HEX_OBSIDIAN, labelsize=9)
+        bars1 = ax1.barh(y_pos, aucs_cur, color=colors, height=0.54)
+        ax1.axvline(0.50, color=HEX_CORAL, linestyle="--", linewidth=1.2)
+        ax1.text(0.505, -0.60, "Azar 0.50", fontsize=8.5, fontweight="bold", color=HEX_CORAL, fontname="Segoe UI")
+        ax1.set_xlim(0.0, 0.84)
+        ax1.set_ylim(4.55, -0.82)
+        ax1.set_title("ROC-AUC OOT (Ago–Sep)", fontsize=10.5, fontweight="bold", color=HEX_OBSIDIAN, fontname="Segoe UI", pad=8)
+        ax1.set_yticks(y_pos)
+        ax1.set_yticklabels(labels, fontsize=9, color=HEX_OBSIDIAN, fontname="Segoe UI")
+        ax1.grid(axis="x", alpha=0.20, linestyle=":")
+        for i, (b, val, sc) in enumerate(zip(bars1, aucs_cur, scales)):
+            if sc > 0.04:
+                fw = "bold" if i in (0, 4) else "normal"
+                col = HEX_TEAL if i == 4 else (HEX_CORAL if i == 0 else HEX_OBSIDIAN)
+                ax1.text(val + 0.015, b.get_y() + b.get_height() / 2, f"{val:.3f}", va="center", fontsize=9.2, fontweight=fw, color=col, fontname="Bahnschrift")
 
-    plt.tight_layout(w_pad=1.6)
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    fig.savefig(out_path, dpi=350, facecolor="white", bbox_inches="tight")
-    plt.close(fig)
+        bars2 = ax2.barh(y_pos, alta_cur, color=colors, height=0.54)
+        ax2.set_xlim(0.0, 124.0)
+        ax2.set_title("Captura Sev. Alta @Top 10%", fontsize=10.5, fontweight="bold", color=HEX_OBSIDIAN, fontname="Segoe UI", pad=8)
+        ax2.grid(axis="x", alpha=0.20, linestyle=":")
+        for i, (b, val, sc) in enumerate(zip(bars2, alta_cur, scales)):
+            if sc > 0.04:
+                fw = "bold" if i in (0, 4) else "normal"
+                col = HEX_TEAL if i == 4 else (HEX_CORAL if i == 0 else HEX_OBSIDIAN)
+                ax2.text(val + 2.2, b.get_y() + b.get_height() / 2, f"{val:.1f}%", va="center", fontsize=9.2, fontweight=fw, color=col, fontname="Bahnschrift")
+
+        for ax in (ax1, ax2):
+            ax.set_facecolor("white")
+            ax.spines["top"].set_visible(False)
+            ax.spines["right"].set_visible(False)
+            ax.spines["left"].set_color("#D8D6D0")
+            ax.spines["bottom"].set_color("#D8D6D0")
+            ax.tick_params(colors=HEX_SLATE, labelsize=8.5)
+        ax1.tick_params(axis="y", colors=HEX_OBSIDIAN, labelsize=9)
+        ax2.tick_params(axis="y", labelleft=False)
+
+    _export_chart_assets(_draw, (6.5, 4.1), "white", png_path, gif_path=gif_path, n_frames=42, frame_ms=40)
 
 
-def _generate_fig2_calibration_deciles(eval_rep: dict[str, Any], out_path: Path) -> None:
-    """Gráfico 2: Calibración OOT estilo Economist sin traslape de ejes."""
-    cal = pd.DataFrame(eval_rep["oot_validation"]["calibration_deciles_oot"])
-    fig, ax1 = plt.subplots(figsize=(6.5, 4.1), facecolor="white")
-    ax2 = ax1.twinx()
-
-    ax2.bar(
-        cal["decil"],
-        cal["sobrefacturacion"],
-        color="#FEF0A3",
-        edgecolor=HEX_AMBER,
-        linewidth=1.0,
-        alpha=0.85,
-        width=0.58,
-        label="Casos Sobrefacturación (der.)",
-        zorder=1,
-    )
-    ax2.set_ylabel("Casos Sobrefacturación", fontsize=9.2, color="#B45309", fontweight="bold", fontname="Segoe UI")
-    ax2.set_ylim(0, max(cal["sobrefacturacion"].max() * 1.24, 10))
-    ax2.tick_params(axis="y", left=False, labelleft=False, right=True, labelright=True, colors="#B45309", labelsize=8.5)
-    ax2.spines["top"].set_visible(False)
-    ax2.spines["left"].set_visible(False)
-    ax2.spines["right"].set_color("#E5D5B5")
-
-    ax1.set_zorder(ax2.get_zorder() + 1)
-    ax1.patch.set_visible(False)
-    ax1.plot(
-        cal["decil"],
-        cal["prob_media"] * 100.0,
-        marker="o",
-        markersize=5.5,
-        markeredgecolor="white",
-        markeredgewidth=1.0,
-        linewidth=2.4,
-        color=HEX_INDIGO,
-        label="Prob. predicha media (%)",
-    )
-    ax1.plot(
-        cal["decil"],
-        cal["tasa_incidencia_real"] * 100.0,
-        marker="s",
-        markersize=5.0,
-        markeredgecolor="white",
-        markeredgewidth=1.0,
-        linewidth=2.2,
-        linestyle="--",
-        color=HEX_TEAL,
-        label="Incidencia real OOT (%)",
-    )
-    ax1.set_ylabel("Tasa de incidencia (%)", fontsize=9.2, color=HEX_OBSIDIAN, fontweight="bold", fontname="Segoe UI")
-    ax1.set_ylim(0, 48)
-    ax1.tick_params(axis="y", left=True, labelleft=True, right=False, labelright=False, colors=HEX_OBSIDIAN, labelsize=8.5)
-    ax1.tick_params(axis="x", colors=HEX_OBSIDIAN, labelsize=8.8)
-    ax1.spines["top"].set_visible(False)
-    ax1.spines["right"].set_visible(False)
-    ax1.spines["left"].set_color("#D8D6D0")
-    ax1.spines["bottom"].set_color("#D8D6D0")
-    ax1.set_xticks(cal["decil"])
-    ax1.set_xlabel("Decil de riesgo predicho (1 = menor, 10 = mayor)", fontsize=9.2, color=HEX_SLATE, fontname="Segoe UI")
-    ax1.grid(axis="y", alpha=0.20, linestyle=":")
-    ax1.set_title("Calibración OOT y concentración en Decil 10", fontsize=10.5, fontweight="bold", color=HEX_OBSIDIAN, fontname="Segoe UI", pad=8)
-
+def _generate_fig2_calibration_deciles(
+    eval_rep: dict[str, Any],
+    png_path: Path,
+    gif_path: Path | None = None,
+) -> None:
+    """Gráfico 2: Calibración OOT estilo Economist sin traslape de ejes y trazado continuo."""
+    cal = pd.DataFrame(eval_rep["oot_validation"]["calibration_deciles_oot"]).sort_values("decil")
+    deciles = cal["decil"].to_numpy(dtype=float)
+    prob_pct = cal["prob_media"].to_numpy(dtype=float) * 100.0
+    real_pct = cal["tasa_incidencia_real"].to_numpy(dtype=float) * 100.0
+    sf_vals = cal["sobrefacturacion"].to_numpy(dtype=float)
     d10_sf = int(cal.loc[cal["decil"] == 10, "sobrefacturacion"].iloc[0])
-    total_sf = int(cal["sobrefacturacion"].sum())
-    ax2.annotate(
-        f"{d10_sf}/{total_sf} (100%)\nen Decil 10",
-        xy=(10, d10_sf),
-        xytext=(6.9, d10_sf * 0.84),
-        arrowprops={"arrowstyle": "->", "color": HEX_OBSIDIAN, "lw": 1.2},
-        fontsize=8.8,
-        fontweight="bold",
-        color=HEX_OBSIDIAN,
-        fontname="Segoe UI",
-        bbox={"boxstyle": "round,pad=0.3", "facecolor": "#FFFDF0", "edgecolor": HEX_AMBER, "lw": 1.0},
-    )
+    total_sf = int(sf_vals.sum())
+    y2_max = max(float(sf_vals.max()) * 1.24, 10.0)
 
-    lines1, labels1 = ax1.get_legend_handles_labels()
-    lines2, labels2 = ax2.get_legend_handles_labels()
-    ax1.legend(lines1 + lines2, labels1 + labels2, loc="upper left", fontsize=8.3, frameon=False)
+    def _draw(fig: matplotlib.figure.Figure, progress: float) -> None:
+        ax1 = fig.add_subplot(111)
+        ax2 = ax1.twinx()
+        fig.subplots_adjust(left=0.12, right=0.88, top=0.88, bottom=0.15)
 
-    plt.tight_layout()
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    fig.savefig(out_path, dpi=350, facecolor="white", bbox_inches="tight")
-    plt.close(fig)
+        bar_p = _ease_out_cubic(max(0.0, min(1.0, (progress - 0.52) / 0.38)))
+        ax2.bar(
+            deciles,
+            sf_vals * bar_p,
+            color="#FEF0A3",
+            edgecolor=HEX_AMBER,
+            linewidth=1.0,
+            alpha=0.85,
+            width=0.58,
+            label="Casos Sobrefacturación (der.)",
+            zorder=1,
+        )
+        ax2.set_ylabel("Casos Sobrefacturación", fontsize=9.2, color="#B45309", fontweight="bold", fontname="Segoe UI")
+        ax2.set_ylim(0, y2_max)
+        ax2.tick_params(axis="y", left=False, labelleft=False, right=True, labelright=True, colors="#B45309", labelsize=8.5)
+        ax2.spines["top"].set_visible(False)
+        ax2.spines["left"].set_visible(False)
+        ax2.spines["right"].set_color("#E5D5B5")
+
+        ax1.set_zorder(ax2.get_zorder() + 1)
+        ax1.patch.set_visible(False)
+
+        curve_p = _ease_out_cubic(max(0.0, min(1.0, (progress - 0.20) / 0.58)))
+        if curve_p > 0.005:
+            x_end = 1.0 + 9.0 * curve_p
+            mask = deciles <= x_end + 1e-9
+            xs_line = deciles[mask].tolist()
+            p_line = prob_pct[mask].tolist()
+            r_line = real_pct[mask].tolist()
+            if x_end < 10.0 and x_end > xs_line[-1] + 1e-6:
+                xs_line.append(x_end)
+                p_line.append(float(np.interp(x_end, deciles, prob_pct)))
+                r_line.append(float(np.interp(x_end, deciles, real_pct)))
+            xs_pts = deciles[mask]
+            p_pts = prob_pct[mask]
+            r_pts = real_pct[mask]
+        else:
+            xs_line, p_line, r_line = [], [], []
+            xs_pts, p_pts, r_pts = [], [], []
+
+        ax1.plot(xs_line, p_line, linewidth=2.4, color=HEX_INDIGO, label="Prob. predicha media (%)")
+        ax1.plot(xs_pts, p_pts, linestyle="None", marker="o", markersize=5.5, markeredgecolor="white", markeredgewidth=1.0, color=HEX_INDIGO)
+        ax1.plot(xs_line, r_line, linewidth=2.2, linestyle="--", color=HEX_TEAL, label="Incidencia real OOT (%)")
+        ax1.plot(xs_pts, r_pts, linestyle="None", marker="s", markersize=5.0, markeredgecolor="white", markeredgewidth=1.0, color=HEX_TEAL)
+
+        ax1.set_ylabel("Tasa de incidencia (%)", fontsize=9.2, color=HEX_OBSIDIAN, fontweight="bold", fontname="Segoe UI")
+        ax1.set_xlim(0.4, 10.6)
+        ax1.set_ylim(0, 48)
+        ax1.tick_params(axis="y", left=True, labelleft=True, right=False, labelright=False, colors=HEX_OBSIDIAN, labelsize=8.5)
+        ax1.tick_params(axis="x", colors=HEX_OBSIDIAN, labelsize=8.8)
+        ax1.spines["top"].set_visible(False)
+        ax1.spines["right"].set_visible(False)
+        ax1.spines["left"].set_color("#D8D6D0")
+        ax1.spines["bottom"].set_color("#D8D6D0")
+        ax1.set_xticks(deciles)
+        ax1.set_xlabel("Decil de riesgo predicho (1 = menor, 10 = mayor)", fontsize=9.2, color=HEX_SLATE, fontname="Segoe UI")
+        ax1.grid(axis="y", alpha=0.20, linestyle=":")
+        ax1.set_title("Calibración OOT y concentración en Decil 10", fontsize=10.5, fontweight="bold", color=HEX_OBSIDIAN, fontname="Segoe UI", pad=8)
+
+        ann_alpha = max(0.0, min(1.0, (progress - 0.80) / 0.18))
+        if ann_alpha > 0.01:
+            ax2.annotate(
+                f"{d10_sf}/{total_sf} (100%)\nen Decil 10",
+                xy=(10, d10_sf * bar_p),
+                xytext=(6.9, d10_sf * 0.84),
+                arrowprops={"arrowstyle": "->", "color": HEX_OBSIDIAN, "lw": 1.2, "alpha": ann_alpha},
+                fontsize=8.8,
+                fontweight="bold",
+                color=HEX_OBSIDIAN,
+                fontname="Segoe UI",
+                alpha=ann_alpha,
+                bbox={"boxstyle": "round,pad=0.3", "facecolor": "#FFFDF0", "edgecolor": HEX_AMBER, "lw": 1.0, "alpha": ann_alpha},
+            )
+
+        lines1, labels1 = ax1.get_legend_handles_labels()
+        lines2, labels2 = ax2.get_legend_handles_labels()
+        ax1.legend(lines1 + lines2, labels1 + labels2, loc="upper left", fontsize=8.3, frameon=False)
+
+    _export_chart_assets(_draw, (6.5, 4.1), "white", png_path, gif_path=gif_path, n_frames=50, frame_ms=40)
 
 
-def _generate_fig3_cierre_priorizacion(res_df: pd.DataFrame, out_path: Path) -> None:
+def _generate_fig3_cierre_priorizacion(
+    res_df: pd.DataFrame,
+    png_path: Path,
+    gif_path: Path | None = None,
+) -> None:
     """Gráfico 3: Distribución del cierre Oct–Nov y desglose de causas críticas."""
     tiers = ["CRITICA", "ALTA", "MEDIA", "BAJA"]
     tier_labels = ["CRÍTICA", "ALTA", "MEDIA", "BAJA"]
     tier_counts = [int((res_df["nivel_prioridad"] == t).sum()) for t in tiers]
     tier_colors = [HEX_CORAL, HEX_AMBER, HEX_INDIGO, HEX_GRAY_BAR]
     total = len(res_df)
+    max_cnt = max(tier_counts)
 
     ca = res_df[res_df["nivel_prioridad"].isin(["CRITICA", "ALTA"])]
     reason_meta = {
@@ -419,57 +521,86 @@ def _generate_fig3_cierre_priorizacion(res_df: pd.DataFrame, out_path: Path) -> 
     r_labels = [reason_meta.get(str(k), (str(k), HEX_INDIGO))[0] for k in rc.index]
     r_colors = [reason_meta.get(str(k), (str(k), HEX_INDIGO))[1] for k in rc.index]
     r_vals = [int(v) for v in rc.values]
-
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12.4, 3.15), facecolor="white")
-
-    ax1.axvspan(-0.42, 1.42, color="#FFF8D8", alpha=0.85, zorder=0)
-    bars1 = ax1.bar(tier_labels, tier_counts, color=tier_colors, width=0.52, zorder=2)
-    max_cnt = max(tier_counts)
-    ax1.set_ylim(0, max_cnt * 1.22)
-    ax1.text(
-        0.5,
-        max_cnt * 0.65,
-        f"Foco prioritario:\n{len(ca):,} ({len(ca)/total*100:.1f}%)",
-        ha="center",
-        va="center",
-        fontsize=9.2,
-        fontweight="bold",
-        color=HEX_OBSIDIAN,
-        fontname="Segoe UI",
-        bbox={"boxstyle": "round,pad=0.35", "facecolor": "white", "edgecolor": HEX_AMBER, "lw": 1.0},
-    )
-    ax1.set_title(f"Niveles de prioridad en cierre (n = {total:,})", fontsize=10.8, fontweight="bold", color=HEX_OBSIDIAN, fontname="Segoe UI", pad=8)
-    ax1.set_ylabel("Órdenes", fontsize=9.2, color=HEX_SLATE, fontname="Segoe UI")
-    ax1.grid(axis="y", alpha=0.20, linestyle=":", zorder=1)
-    for b, cnt in zip(bars1, tier_counts):
-        pct = cnt / total * 100.0
-        ax1.text(b.get_x() + b.get_width() / 2, cnt + max_cnt * 0.02, f"{cnt:,}\n({pct:.1f}%)", ha="center", va="bottom", fontsize=8.8, fontweight="bold", color=HEX_OBSIDIAN, fontname="Bahnschrift")
-
     y_pos = np.arange(len(r_labels))
-    bars2 = ax2.barh(y_pos, r_vals, color=r_colors, height=0.58)
-    ax2.set_yticks(y_pos)
-    ax2.set_yticklabels(r_labels, fontsize=9.2, color=HEX_OBSIDIAN, fontname="Segoe UI")
-    ax2.invert_yaxis()
-    ax2.set_xlim(0, max(r_vals) * 1.28)
-    ax2.set_title(f"Causas dentro del foco CRÍTICA + ALTA (n = {len(ca):,})", fontsize=10.8, fontweight="bold", color=HEX_OBSIDIAN, fontname="Segoe UI", pad=8)
-    ax2.grid(axis="x", alpha=0.20, linestyle=":")
-    for b, v in zip(bars2, r_vals):
-        ax2.text(v + max(r_vals) * 0.018, b.get_y() + b.get_height() / 2, f"{v:,} ({v/len(ca)*100:.1f}%)", va="center", fontsize=8.8, fontweight="bold", color=HEX_OBSIDIAN, fontname="Bahnschrift")
 
-    for ax in (ax1, ax2):
-        ax.set_facecolor("white")
-        ax.spines["top"].set_visible(False)
-        ax.spines["right"].set_visible(False)
-        ax.spines["left"].set_color("#D8D6D0")
-        ax.spines["bottom"].set_color("#D8D6D0")
-        ax.tick_params(colors=HEX_SLATE, labelsize=8.5)
-    ax1.tick_params(axis="x", colors=HEX_OBSIDIAN, labelsize=9.2)
-    ax2.tick_params(axis="y", colors=HEX_OBSIDIAN, labelsize=9.2)
+    def _draw(fig: matplotlib.figure.Figure, progress: float) -> None:
+        ax1 = fig.add_subplot(1, 2, 1)
+        ax2 = fig.add_subplot(1, 2, 2)
+        fig.subplots_adjust(left=0.07, right=0.98, top=0.86, bottom=0.14, wspace=0.46)
 
-    plt.tight_layout(w_pad=3.2)
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    fig.savefig(out_path, dpi=350, facecolor="white", bbox_inches="tight")
-    plt.close(fig)
+        ax1.axvspan(-0.42, 1.42, color="#FFF8D8", alpha=0.85, zorder=0)
+        tier_scales = [_staggered_progress(progress, i, len(tiers), span=0.65) for i in range(len(tiers))]
+        counts_cur = [cnt * sc for cnt, sc in zip(tier_counts, tier_scales)]
+        bars1 = ax1.bar(tier_labels, counts_cur, color=tier_colors, width=0.52, zorder=2)
+        ax1.set_xlim(-0.55, 3.55)
+        ax1.set_ylim(0, max_cnt * 1.24)
+        box_alpha = max(0.0, min(1.0, (progress - 0.62) / 0.30))
+        if box_alpha > 0.01:
+            ax1.text(
+                0.5,
+                max_cnt * 0.65,
+                f"Foco prioritario:\n{len(ca):,} ({len(ca)/total*100:.1f}%)",
+                ha="center",
+                va="center",
+                fontsize=9.2,
+                fontweight="bold",
+                color=HEX_OBSIDIAN,
+                fontname="Segoe UI",
+                alpha=box_alpha,
+                bbox={"boxstyle": "round,pad=0.35", "facecolor": "white", "edgecolor": HEX_AMBER, "lw": 1.0, "alpha": box_alpha},
+            )
+        ax1.set_title(f"Niveles de prioridad en cierre (n = {total:,})", fontsize=10.8, fontweight="bold", color=HEX_OBSIDIAN, fontname="Segoe UI", pad=8)
+        ax1.set_ylabel("Órdenes", fontsize=9.2, color=HEX_SLATE, fontname="Segoe UI")
+        ax1.grid(axis="y", alpha=0.20, linestyle=":", zorder=1)
+        for b, cnt, cur, sc in zip(bars1, tier_counts, counts_cur, tier_scales):
+            if sc > 0.05:
+                pct_cur = (cnt / total * 100.0) * sc
+                ax1.text(
+                    b.get_x() + b.get_width() / 2,
+                    cur + max_cnt * 0.02,
+                    f"{int(round(cur)):,}\n({pct_cur:.1f}%)",
+                    ha="center",
+                    va="bottom",
+                    fontsize=8.8,
+                    fontweight="bold",
+                    color=HEX_OBSIDIAN,
+                    fontname="Bahnschrift",
+                )
+
+        r_scales = [_staggered_progress(progress, j, len(r_vals), span=0.62) for j in range(len(r_vals))]
+        r_cur = [v * sc for v, sc in zip(r_vals, r_scales)]
+        bars2 = ax2.barh(y_pos, r_cur, color=r_colors, height=0.58)
+        ax2.set_yticks(y_pos)
+        ax2.set_yticklabels(r_labels, fontsize=9.2, color=HEX_OBSIDIAN, fontname="Segoe UI")
+        ax2.invert_yaxis()
+        ax2.set_xlim(0, max(r_vals) * 1.28)
+        ax2.set_title(f"Causas dentro del foco CRÍTICA + ALTA (n = {len(ca):,})", fontsize=10.8, fontweight="bold", color=HEX_OBSIDIAN, fontname="Segoe UI", pad=8)
+        ax2.grid(axis="x", alpha=0.20, linestyle=":")
+        for b, v, cur, sc in zip(bars2, r_vals, r_cur, r_scales):
+            if sc > 0.05:
+                pct_r = (v / len(ca) * 100.0) * sc
+                ax2.text(
+                    cur + max(r_vals) * 0.018,
+                    b.get_y() + b.get_height() / 2,
+                    f"{int(round(cur)):,} ({pct_r:.1f}%)",
+                    va="center",
+                    fontsize=8.8,
+                    fontweight="bold",
+                    color=HEX_OBSIDIAN,
+                    fontname="Bahnschrift",
+                )
+
+        for ax in (ax1, ax2):
+            ax.set_facecolor("white")
+            ax.spines["top"].set_visible(False)
+            ax.spines["right"].set_visible(False)
+            ax.spines["left"].set_color("#D8D6D0")
+            ax.spines["bottom"].set_color("#D8D6D0")
+            ax.tick_params(colors=HEX_SLATE, labelsize=8.5)
+        ax1.tick_params(axis="x", colors=HEX_OBSIDIAN, labelsize=9.2)
+        ax2.tick_params(axis="y", colors=HEX_OBSIDIAN, labelsize=9.2)
+
+    _export_chart_assets(_draw, (12.4, 3.15), "white", png_path, gif_path=gif_path, n_frames=45, frame_ms=40)
 
 
 def _add_editorial_header(slide: Any, kicker: str, action_title: str) -> None:
@@ -532,14 +663,10 @@ def _add_footer(slide: Any, slide_num: int, dark: bool = False) -> None:
 
 
 def _build_slide_1(prs: Presentation, data: dict[str, Any], fig0_path: Path) -> None:
-    """Diapositiva 1: Portada oscura editorial + geometría sutil + animación automática."""
+    """Diapositiva 1: Portada oscura editorial + anillo radial animado."""
     slide = prs.slides.add_slide(prs.slide_layouts[6])
     _set_slide_bg(slide, OBSIDIAN)
     seq = _SeqCounter()
-
-    # Geometría concéntrica sutil detrás del anillo radial
-    _add_oval(slide, 7.80, -0.18, 5.25, 5.25, DARK_GEOM_OUTER, border_color=DARK_BORDER, border_pt=0.6)
-    _add_oval(slide, 8.10, 0.12, 4.65, 4.65, DARK_GEOM_INNER)
 
     _add_rect(slide, 0.0, 0.0, 0.16, 7.5, YELLOW)
 
@@ -577,8 +704,8 @@ def _build_slide_1(prs: Presentation, data: dict[str, Any], fig0_path: Path) -> 
         color=LIGHT_MUTED,
     )
 
-    pic = slide.shapes.add_picture(str(fig0_path), Inches(8.30), Inches(0.32), width=Inches(4.25))
-    _tag_shape(pic, seq.tag("auto", 1, "zoom", 100))
+    pic = slide.shapes.add_picture(str(fig0_path), Inches(8.15), Inches(0.22), width=Inches(4.65))
+    _tag_shape(pic, seq.tag("auto", 1, "fade", 50))
 
     res = data["res"]
     orp = data["orp"]
@@ -743,16 +870,16 @@ def _build_slide_3(prs: Presentation, data: dict[str, Any], fig1_path: Path, fig
         "El modelo híbrido captura 100% de severidad alta en el Top 10% (vs. 9.6% del maestro)",
     )
 
-    _add_rect(slide, 0.50, 1.24, 6.08, 4.08, WHITE, border_color=BORDER_GRAY, border_pt=0.75, name=seq.tag("auto", 1, "fade", 100))
-    _tag_shape(slide.shapes.add_picture(str(fig1_path), Inches(0.60), Inches(1.32), width=Inches(5.88)), seq.tag("auto", 1, "fade", 100))
+    _add_rect(slide, 0.50, 1.24, 6.08, 4.08, WHITE, border_color=BORDER_GRAY, border_pt=0.75, name=seq.tag("auto", 1, "fade", 50))
+    _tag_shape(slide.shapes.add_picture(str(fig1_path), Inches(0.60), Inches(1.40), width=Inches(5.88)), seq.tag("auto", 1, "fade", 50))
 
-    _add_rect(slide, 6.75, 1.24, 6.08, 4.08, WHITE, border_color=BORDER_GRAY, border_pt=0.75, name=seq.tag("c1", 1, "fade", 0))
-    _tag_shape(slide.shapes.add_picture(str(fig2_path), Inches(6.85), Inches(1.32), width=Inches(5.88)), seq.tag("c1", 1, "fade", 0))
+    _add_rect(slide, 6.75, 1.24, 6.08, 4.08, WHITE, border_color=BORDER_GRAY, border_pt=0.75, name=seq.tag("auto", 2, "fade", 350))
+    _tag_shape(slide.shapes.add_picture(str(fig2_path), Inches(6.85), Inches(1.40), width=Inches(5.88)), seq.tag("auto", 2, "fade", 350))
 
     ev = data["eval"]
     per_cls = ev["oot_validation"]["multinomial_per_class_oot"]
 
-    _add_rect(slide, 0.50, 5.46, 8.45, 1.46, OBSIDIAN, name=seq.tag("c2", 1, "ascend", 0))
+    _add_rect(slide, 0.50, 5.46, 8.45, 1.46, OBSIDIAN, name=seq.tag("c1", 1, "ascend", 0))
     _add_textbox(
         slide,
         0.70,
@@ -764,7 +891,7 @@ def _build_slide_3(prs: Presentation, data: dict[str, Any], fig1_path: Path, fig
         font_size=9.5,
         color=YELLOW,
         bold=True,
-        name=seq.tag("c2", 1, "ascend", 0),
+        name=seq.tag("c1", 1, "ascend", 0),
     )
     _add_textbox(
         slide,
@@ -776,7 +903,7 @@ def _build_slide_3(prs: Presentation, data: dict[str, Any], fig1_path: Path, fig
         font_size=11.0,
         color=WHITE,
         bold=True,
-        name=seq.tag("c2", 1, "ascend", 0),
+        name=seq.tag("c1", 1, "ascend", 0),
     )
 
     cls_pills = [
@@ -786,7 +913,7 @@ def _build_slide_3(prs: Presentation, data: dict[str, Any], fig1_path: Path, fig
     ]
     for idx, (c_txt, c_col) in enumerate(cls_pills):
         px = 0.70 + idx * 2.70
-        p_shp = _add_rect(slide, px, 6.32, 2.55, 0.40, DARK_SURFACE, border_color=c_col, border_pt=1.0, rounded=True, radius=0.35, name=seq.tag("c2", 1, "ascend", 0))
+        p_shp = _add_rect(slide, px, 6.32, 2.55, 0.40, DARK_SURFACE, border_color=c_col, border_pt=1.0, rounded=True, radius=0.35, name=seq.tag("c1", 1, "ascend", 0))
         tf_c = p_shp.text_frame
         tf_c.vertical_anchor = MSO_ANCHOR.MIDDLE
         pc = tf_c.paragraphs[0]
@@ -797,8 +924,8 @@ def _build_slide_3(prs: Presentation, data: dict[str, Any], fig1_path: Path, fig
         pc.font.bold = True
         pc.font.color.rgb = WHITE
 
-    _add_rect(slide, 9.10, 5.46, 3.73, 1.46, YELLOW, name=seq.tag("c2", 2, "zoom", 180))
-    _add_textbox(slide, 9.30, 5.56, 3.35, 0.42, text="6.2× más rápido", font_name="Bahnschrift", font_size=24, color=OBSIDIAN, bold=True, name=seq.tag("c2", 2, "zoom", 180))
+    _add_rect(slide, 9.10, 5.46, 3.73, 1.46, YELLOW, name=seq.tag("c1", 2, "zoom", 180))
+    _add_textbox(slide, 9.30, 5.56, 3.35, 0.42, text="6.2× más rápido", font_name="Bahnschrift", font_size=24, color=OBSIDIAN, bold=True, name=seq.tag("c1", 2, "zoom", 180))
     _add_textbox(
         slide,
         9.30,
@@ -808,16 +935,15 @@ def _build_slide_3(prs: Presentation, data: dict[str, Any], fig1_path: Path, fig
         text=f"Modelado optimizado de 31.7s a {ev['metadata']['elapsed_seconds']:.1f}s (448.7 MB RSS pico) proyectando 29/84 cols + logsumexp convexo.",
         font_size=9.8,
         color=OBSIDIAN,
-        name=seq.tag("c2", 2, "zoom", 180),
+        name=seq.tag("c1", 2, "zoom", 180),
     )
 
     _add_footer(slide, 3)
     _set_notes(
         slide,
         "[1:55–3:00] Validamos estrictamente fuera de tiempo entrenando en Ene–Jul y evaluando a ciegas en Ago–Sep.\n"
-        "[INICIO]: El riesgo del maestro funciona casi al azar (AUC 0.498 y 9.6% de severidad alta en Top 10%), mientras nuestro enfoque híbrido alcanza 100% de captura de severidad alta con 2.25x de lift.\n"
-        "[CLICK 1]: La curva de calibración por deciles sigue casi exactamente la tasa real y concentra el 100% (398 de 398) de los casos de sobrefacturación en el decil 10.\n"
-        "[CLICK 2]: Elegimos Regresión Logística Multinomial L2 de 4 clases porque evita cancelar signos opuestos entre recepción incompleta y registro tardío, logra AUC 0.994 en sobrefacturación y 0.915 en recepción incompleta, y corre 6.2 veces más rápido tras optimizar la proyección columnar.",
+        "[INICIO]: En el panel izquierdo, el riesgo del maestro funciona casi al azar (AUC 0.498 y 9.6% de severidad alta en Top 10%), mientras nuestro enfoque híbrido alcanza 100% de captura con 2.25x de lift. En secuencia, la curva de calibración de la derecha sigue casi exactamente la tasa real y concentra el 100% (398 de 398) de la sobrefacturación en el decil 10.\n"
+        "[CLICK 1]: Elegimos Regresión Logística Multinomial L2 de 4 clases porque evita cancelar signos opuestos entre recepción incompleta y registro tardío, logra AUC 0.994 en sobrefacturación y 0.915 en recepción incompleta, y corre 6.2 veces más rápido tras optimizar la proyección columnar.",
     )
 
 
@@ -832,8 +958,8 @@ def _build_slide_4(prs: Presentation, data: dict[str, Any], fig3_path: Path) -> 
         "Revisando solo el 8.2% del cierre se atienden $1.02 billones COP y los 337 casos críticos",
     )
 
-    _add_rect(slide, 0.50, 1.22, 12.33, 3.16, WHITE, border_color=BORDER_GRAY, border_pt=0.75, name=seq.tag("auto", 1, "fade", 100))
-    _tag_shape(slide.shapes.add_picture(str(fig3_path), Inches(0.62), Inches(1.28), width=Inches(12.09)), seq.tag("auto", 1, "fade", 100))
+    _add_rect(slide, 0.50, 1.22, 12.33, 3.16, WHITE, border_color=BORDER_GRAY, border_pt=0.75, name=seq.tag("auto", 1, "fade", 50))
+    _tag_shape(slide.shapes.add_picture(str(fig3_path), Inches(0.62), Inches(1.26), width=Inches(12.09)), seq.tag("auto", 1, "fade", 50))
 
     res = data["res"]
     top_crit = res.iloc[0]
@@ -989,7 +1115,7 @@ def _build_slide_5(prs: Presentation) -> None:
         ("Par de programación", "IA aceleró el diseño modular en DuckDB, SQL, SciPy y pruebas; cada bloque fue auditado línea a línea."),
         ("Corrección de duplicados", "La IA sugirió deduplicar tablas; nuestra auditoría probó que detalle_facturas NO debe deduplicarse."),
         ("Precisión financiera", "Se detectó deriva float64 en 10^14 y se corrigió con aritmética exacta DECIMAL(38,4) hasta diff = 0.0."),
-        ("Blindaje automatizado", "14 pruebas pytest (unitarias, negativas anti-leakage, integración 1.32M y E2E) + trazabilidad JSON."),
+        ("Blindaje automatizado", "15 pruebas pytest (unitarias, negativas anti-leakage, integración 1.32M y E2E) + trazabilidad JSON."),
     ]
     for idx, (a_title, a_desc) in enumerate(ai_items):
         ay = 1.84 + idx * 0.72
@@ -1031,9 +1157,32 @@ def _build_slide_5(prs: Presentation) -> None:
         slide,
         "[4:05–5:00] Cerramos con gobierno, transparencia y evolución operativa.\n"
         "[INICIO]: Documentamos cuatro preguntas clave al dueño funcional, empezando por la TRM oficial y la regla real de recepciones en cuentas con indicador en cero.\n"
-        "[CLICK 1]: Usamos IA como par de programación, pero validamos críticamente cada sugerencia: evitamos deduplicar detalle_facturas, corregimos la deriva float64 con DECIMAL(38,4) y blindamos todo con 14 pruebas pytest.\n"
+        "[CLICK 1]: Usamos IA como par de programación, pero validamos críticamente cada sugerencia: evitamos deduplicar detalle_facturas, corregimos la deriva float64 con DECIMAL(38,4) y blindamos todo con 15 pruebas pytest.\n"
         "[CLICK 2]: Para operar mensualmente basta ejecutar el pipeline en D-5 y D-2 en ~9 segundos, incorporando contratos de esquema, retroalimentación de analistas y monitoreo de drift PSI. Muchas gracias.",
     )
+
+
+def _assemble_presentation(
+    data: dict[str, Any],
+    fig0_path: Path,
+    fig1_path: Path,
+    fig2_path: Path,
+    fig3_path: Path,
+    deck_path: Path,
+) -> Path:
+    """Ensambla las 5 diapositivas panorámicas en `deck_path` usando las figuras indicadas."""
+    prs = Presentation()
+    prs.slide_width = Inches(13.333)
+    prs.slide_height = Inches(7.5)
+    _build_slide_1(prs, data, fig0_path)
+    _build_slide_2(prs, data)
+    _build_slide_3(prs, data, fig1_path, fig2_path)
+    _build_slide_4(prs, data, fig3_path)
+    _build_slide_5(prs)
+
+    deck_path.parent.mkdir(parents=True, exist_ok=True)
+    prs.save(str(deck_path))
+    return deck_path
 
 
 def generate_figures_and_presentation(
@@ -1041,8 +1190,9 @@ def generate_figures_and_presentation(
     outputs_dir: Path = OUTPUTS_DIR,
     figures_dir: Path | None = None,
     pptx_path: Path | None = None,
+    animated_charts: bool = False,
 ) -> dict[str, str]:
-    """Genera las 4 figuras de alta resolución y la presentación ejecutiva de 5 diapositivas."""
+    """Genera las 4 figuras de alta resolución (y GIFs opcionales) y la presentación de 5 diapositivas."""
     fig_dir = figures_dir or (docs_dir / "figures")
     deck_path = pptx_path or (docs_dir / "Presentacion_Operacion_Centinela.pptx")
 
@@ -1052,29 +1202,42 @@ def generate_figures_and_presentation(
     fig2 = fig_dir / "fig2_calibration_deciles.png"
     fig3 = fig_dir / "fig3_cierre_priorizacion.png"
 
-    _generate_fig0_cover_ring(data["res"], data["eval"], fig0)
-    _generate_fig1_oot_comparison(data["eval"], fig1)
-    _generate_fig2_calibration_deciles(data["eval"], fig2)
-    _generate_fig3_cierre_priorizacion(data["res"], fig3)
+    fig0_gif = fig_dir / "fig0_cover_ring.gif" if animated_charts else None
+    fig1_gif = fig_dir / "fig1_oot_comparison.gif" if animated_charts else None
+    fig2_gif = fig_dir / "fig2_calibration_deciles.gif" if animated_charts else None
+    fig3_gif = fig_dir / "fig3_cierre_priorizacion.gif" if animated_charts else None
 
-    prs = Presentation()
-    prs.slide_width = Inches(13.333)
-    prs.slide_height = Inches(7.5)
-    _build_slide_1(prs, data, fig0)
-    _build_slide_2(prs, data)
-    _build_slide_3(prs, data, fig1, fig2)
-    _build_slide_4(prs, data, fig3)
-    _build_slide_5(prs)
+    _generate_fig0_cover_ring(data["res"], data["eval"], fig0, gif_path=fig0_gif)
+    _generate_fig1_oot_comparison(data["eval"], fig1, gif_path=fig1_gif)
+    _generate_fig2_calibration_deciles(data["eval"], fig2, gif_path=fig2_gif)
+    _generate_fig3_cierre_priorizacion(data["res"], fig3, gif_path=fig3_gif)
 
-    deck_path.parent.mkdir(parents=True, exist_ok=True)
-    prs.save(str(deck_path))
-    return {
+    _assemble_presentation(
+        data,
+        fig0_gif or fig0,
+        fig1_gif or fig1,
+        fig2_gif or fig2,
+        fig3_gif or fig3,
+        deck_path,
+    )
+
+    artifacts: dict[str, str] = {
         "fig0": str(fig0),
         "fig1": str(fig1),
         "fig2": str(fig2),
         "fig3": str(fig3),
         "pptx": str(deck_path),
     }
+    if animated_charts:
+        artifacts.update(
+            {
+                "fig0_gif": str(fig0_gif),
+                "fig1_gif": str(fig1_gif),
+                "fig2_gif": str(fig2_gif),
+                "fig3_gif": str(fig3_gif),
+            }
+        )
+    return artifacts
 
 
 def apply_native_animations(
@@ -1110,6 +1273,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--outputs-dir", type=Path, default=OUTPUTS_DIR)
     parser.add_argument("--pptx", type=Path, default=DOCS_DIR / "Presentacion_Operacion_Centinela.pptx")
     parser.add_argument(
+        "--animated-charts",
+        action="store_true",
+        help="Genera GIFs animados con ease-out y los incrusta en el PPTX manteniendo PNGs para PDF.",
+    )
+    parser.add_argument(
         "--animate",
         action="store_true",
         help="Aplica animaciones y transiciones nativas en PowerPoint (requiere Office en Windows).",
@@ -1120,14 +1288,31 @@ def main(argv: list[str] | None = None) -> int:
         docs_dir=args.docs_dir,
         outputs_dir=args.outputs_dir,
         pptx_path=args.pptx,
+        animated_charts=args.animated_charts,
     )
     if args.animate:
         if sys.platform != "win32":
             raise RuntimeError("La opción --animate requiere Microsoft PowerPoint en Windows.")
-        apply_native_animations(Path(artifacts["pptx"]), pdf_path=args.pdf)
+        if args.animated_charts and args.pdf is not None:
+            # Animar el PPTX con GIFs y exportar el PDF desde una copia temporal con PNGs a 350 DPI.
+            apply_native_animations(Path(artifacts["pptx"]))
+            data = _load_inputs(args.docs_dir, args.outputs_dir)
+            with tempfile.TemporaryDirectory() as tmp_dir:
+                static_deck = Path(tmp_dir) / "static_deck.pptx"
+                _assemble_presentation(
+                    data,
+                    Path(artifacts["fig0"]),
+                    Path(artifacts["fig1"]),
+                    Path(artifacts["fig2"]),
+                    Path(artifacts["fig3"]),
+                    static_deck,
+                )
+                apply_native_animations(static_deck, pdf_path=args.pdf)
+        else:
+            apply_native_animations(Path(artifacts["pptx"]), pdf_path=args.pdf)
     print("=== OPERACIÓN CENTINELA — REPORTES Y PRESENTACIÓN (PASO 6) ===")
     for key, val in artifacts.items():
-        print(f"  {key:6s}: {val}")
+        print(f"  {key:9s}: {val}")
     return 0
 
 
