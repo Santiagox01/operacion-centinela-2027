@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import subprocess
 import sys
 import tempfile
@@ -23,6 +24,7 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.patches as mpatches
 import matplotlib.pyplot as plt
+import matplotlib.ticker as mticker
 import numpy as np
 import pandas as pd
 from PIL import Image
@@ -36,24 +38,39 @@ from pptx.util import Inches, Pt
 
 from src.config import DOCS_DIR, OUTPUTS_DIR, PROJECT_ROOT
 
-# Paleta editorial Bancolombia
+# Paleta editorial ejecutiva Bancolombia (superficies cálidas, oscuros profundos y elevación sutil)
 OBSIDIAN = RGBColor(0x2C, 0x2A, 0x29)
+OBSIDIAN_LEFT = RGBColor(0x25, 0x23, 0x22)
+OBSIDIAN_DEEP = RGBColor(0x20, 0x1E, 0x1D)
+DARK_CARD = RGBColor(0x36, 0x33, 0x31)
 DARK_SURFACE = RGBColor(0x38, 0x35, 0x34)
+DARK_GOLD_BG = RGBColor(0x38, 0x34, 0x2A)
+DARK_TERMINAL = RGBColor(0x1C, 0x1A, 0x19)
 DARK_BORDER = RGBColor(0x4E, 0x4B, 0x49)
+HAIRLINE_DARK = RGBColor(0x45, 0x42, 0x40)
+DOT_DARK = RGBColor(0x3D, 0x3A, 0x38)
+
 YELLOW = RGBColor(0xFD, 0xDA, 0x24)
+SOFT_GOLD_TEXT = RGBColor(0xFF, 0xE8, 0x75)
 TEAL = RGBColor(0x00, 0xC3, 0x89)
 CORAL = RGBColor(0xE0, 0x3E, 0x52)
 AMBER = RGBColor(0xF5, 0x9E, 0x0B)
 INDIGO = RGBColor(0x29, 0x33, 0x5C)
 BLUE = RGBColor(0x1D, 0x6F, 0xA5)
+
+CANVAS_WARM = RGBColor(0xF3, 0xF2, 0xEE)
 IVORY = RGBColor(0xF7, 0xF7, 0xF5)
 WHITE = RGBColor(0xFF, 0xFF, 0xFF)
 BORDER_GRAY = RGBColor(0xE5, 0xE5, 0xE2)
+HAIRLINE_LIGHT = RGBColor(0xE9, 0xE7, 0xE0)
 BODY_INK = RGBColor(0x3E, 0x3C, 0x3B)
 MUTED_SLATE = RGBColor(0x75, 0x73, 0x70)
 LIGHT_MUTED = RGBColor(0xB8, 0xB5, 0xB0)
+
 SOFT_YELLOW_BG = RGBColor(0xFE, 0xF9, 0xDB)
 SOFT_TEAL_BG = RGBColor(0xE8, 0xFA, 0xF3)
+SOFT_MINT_CARD = RGBColor(0xEE, 0xF8, 0xF4)
+SOFT_MINT_BORDER = RGBColor(0xC8, 0xEB, 0xDD)
 SOFT_CORAL_BG = RGBColor(0xFD, 0xEE, 0xF0)
 SOFT_BLUE_BG = RGBColor(0xEE, 0xF4, 0xFA)
 
@@ -97,6 +114,54 @@ def _disable_shadow(shape: Any) -> Any:
     return shape
 
 
+def _corner_radius(width: float, height: float, target_in: float = 0.14) -> float:
+    """Convierte un radio físico en pulgadas a ajuste proporcional uniforme para tarjetería Bento."""
+    return min(0.5, target_in / max(min(width, height), 0.1))
+
+
+def _apply_soft_shadow(
+    shape: Any,
+    blur_pt: float = 14.0,
+    dist_pt: float = 3.0,
+    alpha_pct: float = 8.0,
+) -> Any:
+    """Aplica elevación difusa estilo Figma en OpenXML sin sombras duras de Office."""
+    _disable_shadow(shape)
+    sp_pr = shape._element.spPr
+    for old_eff in sp_pr.findall(qn("a:effectLst")):
+        sp_pr.remove(old_eff)
+    blur_emu = int(round(blur_pt * 12700))
+    dist_emu = int(round(dist_pt * 12700))
+    alpha_val = int(round(alpha_pct * 1000))
+    sp_pr.append(
+        parse_xml(
+            f'<a:effectLst {nsdecls("a")}>'
+            f'  <a:outerShdw blurRad="{blur_emu}" dist="{dist_emu}" dir="5400000" algn="ctr" rotWithShape="0">'
+            f'    <a:srgbClr val="1C1A18"><a:alpha val="{alpha_val}"/></a:srgbClr>'
+            f"  </a:outerShdw>"
+            f"</a:effectLst>"
+        )
+    )
+    return shape
+
+
+def _set_linear_gradient(
+    shape: Any,
+    start_rgb: RGBColor,
+    end_rgb: RGBColor,
+    angle_deg: float = 135.0,
+) -> Any:
+    """Configura un relleno degradado lineal sutil usando la API nativa de python-pptx."""
+    fill = shape.fill
+    fill.gradient()
+    fill.gradient_angle = angle_deg
+    fill.gradient_stops[0].position = 0.0
+    fill.gradient_stops[0].color.rgb = start_rgb
+    fill.gradient_stops[1].position = 1.0
+    fill.gradient_stops[1].color.rgb = end_rgb
+    return shape
+
+
 def _set_slide_bg(slide: Any, color: RGBColor) -> None:
     """Fija el color sólido del fondo de diapositiva sin bordes blancos."""
     fill = slide.background.fill
@@ -129,7 +194,7 @@ def _add_rect(
     radius: float = 0.06,
     name: str | None = None,
 ) -> Any:
-    """Crea un rectángulo plano o de esquinas sutiles sin sombra."""
+    """Crea un rectángulo o cápsula limpia sin sombra heredada de Office."""
     shape_type = MSO_SHAPE.ROUNDED_RECTANGLE if rounded else MSO_SHAPE.RECTANGLE
     shp = slide.shapes.add_shape(shape_type, Inches(left), Inches(top), Inches(width), Inches(height))
     if rounded and len(shp.adjustments) > 0:
@@ -144,6 +209,43 @@ def _add_rect(
     return _tag_shape(_disable_shadow(shp), name)
 
 
+def _add_card(
+    slide: Any,
+    left: float,
+    top: float,
+    width: float,
+    height: float,
+    fill_color: RGBColor = WHITE,
+    border_color: RGBColor | None = None,
+    border_pt: float = 0.6,
+    corner_in: float = 0.14,
+    shadow: bool = True,
+    gradient_end: RGBColor | None = None,
+    gradient_angle: float = 135.0,
+    name: str | None = None,
+) -> Any:
+    """Primitiva única para tarjetas Bento redondeadas con elevación suave y degradado opcional."""
+    radius = _corner_radius(width, height, target_in=corner_in)
+    shp = _add_rect(
+        slide,
+        left,
+        top,
+        width,
+        height,
+        fill_color,
+        border_color=border_color,
+        border_pt=border_pt,
+        rounded=True,
+        radius=radius,
+        name=name,
+    )
+    if gradient_end is not None:
+        _set_linear_gradient(shp, fill_color, gradient_end, angle_deg=gradient_angle)
+    if shadow:
+        _apply_soft_shadow(shp)
+    return shp
+
+
 def _add_textbox(
     slide: Any,
     left: float,
@@ -156,9 +258,10 @@ def _add_textbox(
     color: RGBColor = BODY_INK,
     bold: bool = False,
     align: PP_ALIGN = PP_ALIGN.LEFT,
+    letter_spacing_pt: float = 0.0,
     name: str | None = None,
 ) -> Any:
-    """Agrega caja de texto limpia con ajuste automático y márgenes mínimos."""
+    """Agrega caja de texto limpia con ajuste automático y tracking opcional."""
     tb = slide.shapes.add_textbox(Inches(left), Inches(top), Inches(width), Inches(height))
     tf = tb.text_frame
     tf.word_wrap = True
@@ -167,13 +270,68 @@ def _add_textbox(
     tf.margin_top = Inches(0.02)
     tf.margin_bottom = Inches(0.02)
     p = tf.paragraphs[0]
-    p.text = text
     p.alignment = align
-    p.font.name = font_name
-    p.font.size = Pt(font_size)
-    p.font.bold = bold
-    p.font.color.rgb = color
+    r = p.add_run()
+    r.text = text
+    r.font.name = font_name
+    r.font.size = Pt(font_size)
+    r.font.bold = bold
+    r.font.color.rgb = color
+    if letter_spacing_pt > 0:
+        r._r.get_or_add_rPr().set("spc", str(int(round(letter_spacing_pt * 100))))
     return _tag_shape(tb, name)
+
+
+def _add_rich_textbox(
+    slide: Any,
+    left: float,
+    top: float,
+    width: float,
+    height: float,
+    runs: list[tuple[str, str, float, RGBColor, bool]],
+    align: PP_ALIGN = PP_ALIGN.LEFT,
+    letter_spacing_pt: float = 0.0,
+    name: str | None = None,
+) -> Any:
+    """Agrega caja de texto con múltiples estilos para titulares bicolores y jerarquía tipográfica."""
+    tb = slide.shapes.add_textbox(Inches(left), Inches(top), Inches(width), Inches(height))
+    tf = tb.text_frame
+    tf.word_wrap = True
+    tf.margin_left = Inches(0.02)
+    tf.margin_right = Inches(0.02)
+    tf.margin_top = Inches(0.02)
+    tf.margin_bottom = Inches(0.02)
+    p = tf.paragraphs[0]
+    p.alignment = align
+    for txt, fname, fsize, col, is_bold in runs:
+        r = p.add_run()
+        r.text = txt
+        r.font.name = fname
+        r.font.size = Pt(fsize)
+        r.font.color.rgb = col
+        r.font.bold = is_bold
+        if letter_spacing_pt > 0:
+            r._r.get_or_add_rPr().set("spc", str(int(round(letter_spacing_pt * 100))))
+    return _tag_shape(tb, name)
+
+
+def _add_brand_ribbon(slide: Any, vertical: bool = False) -> None:
+    """Dibuja el trazo multicolor institucional de Bancolombia (amarillo, esmeralda, coral e índigo)."""
+    segments = [
+        (0.68, YELLOW),
+        (0.16, TEAL),
+        (0.10, CORAL),
+        (0.06, INDIGO),
+    ]
+    cursor = 0.0
+    total = 7.5 if vertical else 13.333
+    for idx, (share, col) in enumerate(segments):
+        span = (total - cursor) if idx == len(segments) - 1 else round(total * share, 4)
+        if vertical:
+            _add_rect(slide, 0.0, cursor, 0.14, span, col)
+        else:
+            _add_rect(slide, cursor, 0.0, span, 0.08, col)
+        cursor += span
 
 
 def _load_inputs(docs_dir: Path, outputs_dir: Path) -> dict[str, Any]:
@@ -290,6 +448,7 @@ def _generate_fig0_cover_ring(
         # Círculos geométricos concéntricos dentro de la figura para evitar halos en GIF
         ax.add_patch(mpatches.Circle((0, 0), 1.18, facecolor="#322F2E", edgecolor="#4E4B49", linewidth=0.9))
         ax.add_patch(mpatches.Circle((0, 0), 1.03, facecolor="#363332", edgecolor="none"))
+        ax.add_patch(mpatches.Circle((0, 0), 0.58, facecolor="none", edgecolor="#454240", linewidth=0.8))
 
         ax.add_patch(mpatches.Wedge((0, 0), 0.92, 0, 360, width=0.10, facecolor=HEX_DARK_TRACK, edgecolor="none"))
         ax.add_patch(mpatches.Wedge((0, 0), 0.75, 0, 360, width=0.13, facecolor=HEX_DARK_TRACK, edgecolor="none"))
@@ -317,7 +476,7 @@ def _generate_fig0_cover_ring(
         xs = [-1.12, 0.02, 1.12]
         for (col, lbl), xpos in zip(legend_items, xs):
             ha_align = "left" if xpos < -0.5 else ("center" if xpos < 0.5 else "right")
-            ax.text(xpos, -1.24, f"● {lbl}", ha=ha_align, va="center", fontsize=8.4, fontweight="bold", color=col, fontname="Segoe UI", alpha=leg_alpha)
+            ax.text(xpos, -1.245, f"● {lbl}", ha=ha_align, va="center", fontsize=8.6, fontweight="bold", color=col, fontname="Segoe UI", alpha=leg_alpha)
 
         ax.set_xlim(-1.26, 1.26)
         ax.set_ylim(-1.32, 1.20)
@@ -361,7 +520,7 @@ def _generate_fig1_oot_comparison(
         ax1.text(0.505, -0.60, "Azar 0.50", fontsize=8.5, fontweight="bold", color=HEX_CORAL, fontname="Segoe UI")
         ax1.set_xlim(0.0, 0.84)
         ax1.set_ylim(4.55, -0.82)
-        ax1.set_title("ROC-AUC OOT (Ago–Sep)", fontsize=10.5, fontweight="bold", color=HEX_OBSIDIAN, fontname="Segoe UI", pad=8)
+        ax1.set_title("ROC-AUC OOT (Ago–Sep)", fontsize=11.0, fontweight="bold", color=HEX_OBSIDIAN, fontname="Segoe UI", pad=8)
         ax1.set_yticks(y_pos)
         ax1.set_yticklabels(labels, fontsize=9, color=HEX_OBSIDIAN, fontname="Segoe UI")
         ax1.grid(axis="x", alpha=0.20, linestyle=":")
@@ -373,7 +532,7 @@ def _generate_fig1_oot_comparison(
 
         bars2 = ax2.barh(y_pos, alta_cur, color=colors, height=0.54)
         ax2.set_xlim(0.0, 124.0)
-        ax2.set_title("Captura Sev. Alta @Top 10%", fontsize=10.5, fontweight="bold", color=HEX_OBSIDIAN, fontname="Segoe UI", pad=8)
+        ax2.set_title("Captura Sev. Alta @Top 10%", fontsize=11.0, fontweight="bold", color=HEX_OBSIDIAN, fontname="Segoe UI", pad=8)
         ax2.grid(axis="x", alpha=0.20, linestyle=":")
         for i, (b, val, sc) in enumerate(zip(bars2, alta_cur, scales)):
             if sc > 0.04:
@@ -471,7 +630,7 @@ def _generate_fig2_calibration_deciles(
         ax1.set_xticks(deciles)
         ax1.set_xlabel("Decil de riesgo predicho (1 = menor, 10 = mayor)", fontsize=9.2, color=HEX_SLATE, fontname="Segoe UI")
         ax1.grid(axis="y", alpha=0.20, linestyle=":")
-        ax1.set_title("Calibración OOT y concentración en Decil 10", fontsize=10.5, fontweight="bold", color=HEX_OBSIDIAN, fontname="Segoe UI", pad=8)
+        ax1.set_title("Calibración OOT y concentración en Decil 10", fontsize=11.0, fontweight="bold", color=HEX_OBSIDIAN, fontname="Segoe UI", pad=8)
 
         ann_alpha = max(0.0, min(1.0, (progress - 0.80) / 0.18))
         if ann_alpha > 0.01:
@@ -485,7 +644,7 @@ def _generate_fig2_calibration_deciles(
                 color=HEX_OBSIDIAN,
                 fontname="Segoe UI",
                 alpha=ann_alpha,
-                bbox={"boxstyle": "round,pad=0.3", "facecolor": "#FFFDF0", "edgecolor": HEX_AMBER, "lw": 1.0, "alpha": ann_alpha},
+                bbox={"boxstyle": "round,pad=0.35", "facecolor": "#FFFDF2", "edgecolor": HEX_AMBER, "lw": 1.1, "alpha": ann_alpha},
             )
 
         lines1, labels1 = ax1.get_legend_handles_labels()
@@ -549,8 +708,10 @@ def _generate_fig3_cierre_priorizacion(
                 alpha=box_alpha,
                 bbox={"boxstyle": "round,pad=0.35", "facecolor": "white", "edgecolor": HEX_AMBER, "lw": 1.0, "alpha": box_alpha},
             )
-        ax1.set_title(f"Niveles de prioridad en cierre (n = {total:,})", fontsize=10.8, fontweight="bold", color=HEX_OBSIDIAN, fontname="Segoe UI", pad=8)
+        ax1.set_title(f"Niveles de prioridad en cierre (n = {total:,})", fontsize=11.0, fontweight="bold", color=HEX_OBSIDIAN, fontname="Segoe UI", pad=8)
         ax1.set_ylabel("Órdenes", fontsize=9.2, color=HEX_SLATE, fontname="Segoe UI")
+        ax1.yaxis.set_major_locator(mticker.MultipleLocator(5000))
+        ax1.yaxis.set_major_formatter(mticker.FuncFormatter(lambda x, _: f"{int(x / 1000)}k" if x >= 1000 else "0"))
         ax1.grid(axis="y", alpha=0.20, linestyle=":", zorder=1)
         for b, cnt, cur, sc in zip(bars1, tier_counts, counts_cur, tier_scales):
             if sc > 0.05:
@@ -574,7 +735,7 @@ def _generate_fig3_cierre_priorizacion(
         ax2.set_yticklabels(r_labels, fontsize=9.2, color=HEX_OBSIDIAN, fontname="Segoe UI")
         ax2.invert_yaxis()
         ax2.set_xlim(0, max(r_vals) * 1.28)
-        ax2.set_title(f"Causas dentro del foco CRÍTICA + ALTA (n = {len(ca):,})", fontsize=10.8, fontweight="bold", color=HEX_OBSIDIAN, fontname="Segoe UI", pad=8)
+        ax2.set_title(f"Causas dentro del foco CRÍTICA + ALTA (n = {len(ca):,})", fontsize=11.0, fontweight="bold", color=HEX_OBSIDIAN, fontname="Segoe UI", pad=8)
         ax2.grid(axis="x", alpha=0.20, linestyle=":")
         for b, v, cur, sc in zip(bars2, r_vals, r_cur, r_scales):
             if sc > 0.05:
@@ -603,35 +764,30 @@ def _generate_fig3_cierre_priorizacion(
     _export_chart_assets(_draw, (12.4, 3.15), "white", png_path, gif_path=gif_path, n_frames=45, frame_ms=40)
 
 
-def _add_editorial_header(slide: Any, kicker: str, action_title: str) -> None:
-    """Agrega encabezado editorial con pastilla de sección y título accionable."""
-    _add_rect(slide, 0.0, 0.0, 13.333, 0.07, YELLOW)
-    pill = _add_rect(slide, 0.50, 0.24, 2.75, 0.27, OBSIDIAN, rounded=True, radius=0.45)
+def _add_editorial_header(
+    slide: Any,
+    kicker: str,
+    title_runs: list[tuple[str, str, float, RGBColor, bool]],
+) -> None:
+    """Agrega cinta multicolor Bancolombia, pastilla con tracking y titular bicolor."""
+    _add_brand_ribbon(slide, vertical=False)
+    pill = _add_rect(slide, 0.50, 0.22, 2.95, 0.28, OBSIDIAN, rounded=True, radius=0.50)
     tf_p = pill.text_frame
-    tf_p.margin_left = Inches(0.06)
-    tf_p.margin_right = Inches(0.06)
+    tf_p.margin_left = Inches(0.08)
+    tf_p.margin_right = Inches(0.08)
     tf_p.vertical_anchor = MSO_ANCHOR.MIDDLE
     p_k = tf_p.paragraphs[0]
-    p_k.text = kicker
     p_k.alignment = PP_ALIGN.CENTER
-    p_k.font.name = "Bahnschrift"
-    p_k.font.size = Pt(9.5)
-    p_k.font.bold = True
-    p_k.font.color.rgb = YELLOW
+    rk = p_k.add_run()
+    rk.text = kicker
+    rk.font.name = "Bahnschrift"
+    rk.font.size = Pt(9.0)
+    rk.font.bold = True
+    rk.font.color.rgb = YELLOW
+    rk._r.get_or_add_rPr().set("spc", "110")
 
-    _add_textbox(
-        slide,
-        0.50,
-        0.55,
-        12.33,
-        0.52,
-        text=action_title,
-        font_name="Segoe UI",
-        font_size=21,
-        color=OBSIDIAN,
-        bold=True,
-    )
-    _add_rect(slide, 0.50, 1.09, 12.33, 0.015, BORDER_GRAY)
+    _add_rich_textbox(slide, 0.50, 0.53, 12.33, 0.50, title_runs)
+    _add_rect(slide, 0.50, 1.07, 12.33, 0.012, HAIRLINE_LIGHT)
 
 
 def _add_footer(slide: Any, slide_num: int, dark: bool = False) -> None:
@@ -640,19 +796,19 @@ def _add_footer(slide: Any, slide_num: int, dark: bool = False) -> None:
     _add_textbox(
         slide,
         0.50,
-        7.12,
+        7.14,
         9.50,
-        0.26,
+        0.24,
         text="Operación Centinela · Talento B Bancolombia 2027-1 · Santiago Jaramillo",
-        font_size=9,
+        font_size=8.8,
         color=txt_col,
     )
     _add_textbox(
         slide,
         11.20,
-        7.12,
+        7.14,
         1.63,
-        0.26,
+        0.24,
         text=f"{slide_num} / 5",
         font_name="Bahnschrift",
         font_size=9.5,
@@ -662,49 +818,106 @@ def _add_footer(slide: Any, slide_num: int, dark: bool = False) -> None:
     )
 
 
+def _extract_metric(text: str, pattern: str, default: str = "N/D") -> str:
+    """Extrae un porcentaje o indicador de una cadena de explicación sin fallar."""
+    m = re.search(pattern, text)
+    return m.group(1) if m else default
+
+
+def _format_compact_money(val: float, moneda: str) -> str:
+    """Formatea valores monetarios grandes en millones compactos legibles."""
+    if abs(val) >= 1_000_000:
+        return f"${val / 1_000_000:,.1f} M {moneda}"
+    return f"${val:,.0f} {moneda}"
+
+
 def _build_slide_1(prs: Presentation, data: dict[str, Any], fig0_path: Path) -> None:
-    """Diapositiva 1: Portada oscura editorial + anillo radial animado."""
+    """Diapositiva 1: Portada oscura estilo Keynote con trazo multicolor y anillo animado."""
     slide = prs.slides.add_slide(prs.slide_layouts[6])
     _set_slide_bg(slide, OBSIDIAN)
     seq = _SeqCounter()
 
-    _add_rect(slide, 0.0, 0.0, 0.16, 7.5, YELLOW)
+    # Plano arquitectónico sutil a la izquierda (el anillo derecho conserva #2C2A29 exacto)
+    _add_rect(slide, 0.14, 0.0, 7.62, 7.5, OBSIDIAN_LEFT)
+    for row_idx in range(3):
+        for col_idx in range(4):
+            dot = slide.shapes.add_shape(
+                MSO_SHAPE.OVAL,
+                Inches(6.82 + col_idx * 0.15),
+                Inches(0.50 + row_idx * 0.15),
+                Inches(0.045),
+                Inches(0.045),
+            )
+            dot.fill.solid()
+            dot.fill.fore_color.rgb = DOT_DARK
+            dot.line.fill.background()
+            _disable_shadow(dot)
 
-    pill = _add_rect(slide, 0.60, 0.50, 4.95, 0.34, DARK_SURFACE, border_color=DARK_BORDER, border_pt=0.75, rounded=True, radius=0.45)
+    _add_brand_ribbon(slide, vertical=True)
+
+    pill = _add_card(
+        slide,
+        0.60,
+        0.48,
+        5.15,
+        0.34,
+        fill_color=DARK_CARD,
+        border_color=HAIRLINE_DARK,
+        border_pt=0.75,
+        corner_in=0.17,
+        shadow=False,
+    )
     tf_p = pill.text_frame
     tf_p.vertical_anchor = MSO_ANCHOR.MIDDLE
     p0 = tf_p.paragraphs[0]
-    p0.text = "TALENTO B BANCOLOMBIA 2027-1  ·  CIENCIA DE DATOS"
     p0.alignment = PP_ALIGN.CENTER
-    p0.font.name = "Bahnschrift"
-    p0.font.size = Pt(10)
-    p0.font.bold = True
-    p0.font.color.rgb = YELLOW
+    r0 = p0.add_run()
+    r0.text = "TALENTO B BANCOLOMBIA 2027-1  ·  CIENCIA DE DATOS"
+    r0.font.name = "Bahnschrift"
+    r0.font.size = Pt(9.5)
+    r0.font.bold = True
+    r0.font.color.rgb = YELLOW
+    r0._r.get_or_add_rPr().set("spc", "110")
 
-    _add_textbox(slide, 0.60, 1.05, 7.20, 0.90, text="Operación Centinela", font_size=44, color=WHITE, bold=True)
-    _add_rect(slide, 0.60, 1.98, 1.85, 0.08, YELLOW)
-    _add_textbox(
+    _add_textbox(slide, 0.60, 1.02, 7.00, 0.90, text="Operación Centinela", font_size=48, color=WHITE, bold=True)
+    accent_bar = _add_rect(slide, 0.60, 2.02, 2.15, 0.07, YELLOW, rounded=True, radius=0.50)
+    _set_linear_gradient(accent_bar, YELLOW, TEAL, angle_deg=0.0)
+
+    _add_rich_textbox(
         slide,
         0.60,
-        2.25,
-        7.10,
-        1.10,
-        text="¿Qué operaciones de compra deberían revisarse primero antes del cierre mensual y por qué?",
-        font_size=18.5,
-        color=IVORY,
-    )
-    _add_textbox(
-        slide,
-        0.60,
-        3.50,
-        7.10,
-        0.45,
-        text="Santiago Jaramillo  |  DuckDB · SQL · Modelo Multinomial Híbrido Explicable",
-        font_size=12,
-        color=LIGHT_MUTED,
+        2.28,
+        6.95,
+        1.05,
+        runs=[
+            ("¿Qué operaciones de compra deberían revisarse primero ", "Segoe UI", 18.5, IVORY, False),
+            ("antes del cierre mensual", "Segoe UI", 18.5, SOFT_GOLD_TEXT, True),
+            (" y por qué?", "Segoe UI", 18.5, IVORY, False),
+        ],
     )
 
-    pic = slide.shapes.add_picture(str(fig0_path), Inches(8.15), Inches(0.22), width=Inches(4.65))
+    author_pill = _add_card(
+        slide,
+        0.60,
+        3.54,
+        6.00,
+        0.38,
+        fill_color=DARK_CARD,
+        border_color=HAIRLINE_DARK,
+        border_pt=0.75,
+        corner_in=0.19,
+        shadow=False,
+    )
+    tf_a = author_pill.text_frame
+    tf_a.vertical_anchor = MSO_ANCHOR.MIDDLE
+    tf_a.margin_left = Inches(0.14)
+    pa = tf_a.paragraphs[0]
+    pa.text = "Santiago Jaramillo  ·  DuckDB · SQL · Modelo Multinomial Híbrido"
+    pa.font.name = "Segoe UI"
+    pa.font.size = Pt(10.5)
+    pa.font.color.rgb = LIGHT_MUTED
+
+    pic = slide.shapes.add_picture(str(fig0_path), Inches(8.12), Inches(0.18), width=Inches(4.72))
     _tag_shape(pic, seq.tag("auto", 1, "fade", 50))
 
     res = data["res"]
@@ -716,20 +929,32 @@ def _build_slide_1(prs: Presentation, data: dict[str, Any], fig0_path: Path) -> 
     orp_mm = orp["valor_factura"].sum() / 1e9
 
     kpis = [
-        ("1,320,698", "Registros integrados", f"150,000 órdenes · 8 controles diff=0.0 en {bench['metadata']['total_elapsed_seconds']:.1f}s", YELLOW),
+        ("1,320,698", "Registros integrados", f"150,000 órdenes · 8 controles diff=0.0 ({bench['metadata']['total_elapsed_seconds']:.1f}s)", YELLOW),
         (f"{alta_r:.0f}%", "Captura Sev. Alta @10%", "100% sobrefacturación en decil 10 vs. 9.6% maestro", TEAL),
-        (f"{ca_cnt:,}", "Foco CRITICA + ALTA", f"Solo {ca_cnt/len(res)*100:.1f}% del cierre (337 Críticas + 1,881 Altas)", CORAL),
+        (f"{ca_cnt:,}", "Foco CRÍTICA + ALTA", f"Solo {ca_cnt/len(res)*100:.1f}% del cierre (337 Críticas + 1,881 Altas)", CORAL),
         (f"{len(orp):,}", "Facturas sin orden", f"Control contable auxiliar por ${orp_mm:.2f} mil M COP (56 desc.)", WHITE),
     ]
     for idx, (val, lbl, det, accent) in enumerate(kpis):
-        left = 0.60 + idx * 3.08
+        left = 0.60 + idx * 3.11
         delay = 200 + idx * 120
         step = idx + 2
-        _add_rect(slide, left, 5.10, 2.90, 1.75, DARK_SURFACE, border_color=DARK_BORDER, border_pt=0.75, name=seq.tag("auto", step, "ascend", delay))
-        _add_rect(slide, left, 5.10, 2.90, 0.06, accent, name=seq.tag("auto", step, "ascend", delay))
-        _add_textbox(slide, left + 0.16, 5.26, 2.58, 0.50, text=val, font_name="Bahnschrift", font_size=27, color=accent, bold=True, name=seq.tag("auto", step, "ascend", delay))
-        _add_textbox(slide, left + 0.16, 5.82, 2.58, 0.28, text=lbl, font_size=11.5, color=WHITE, bold=True, name=seq.tag("auto", step, "ascend", delay))
-        _add_textbox(slide, left + 0.16, 6.13, 2.58, 0.58, text=det, font_size=9.5, color=LIGHT_MUTED, name=seq.tag("auto", step, "ascend", delay))
+        _add_card(
+            slide,
+            left,
+            5.12,
+            2.92,
+            1.74,
+            fill_color=DARK_CARD,
+            border_color=HAIRLINE_DARK,
+            border_pt=0.75,
+            corner_in=0.14,
+            shadow=False,
+            name=seq.tag("auto", step, "ascend", delay),
+        )
+        _add_rect(slide, left + 0.18, 5.26, 0.52, 0.055, accent, rounded=True, radius=0.50, name=seq.tag("auto", step, "ascend", delay))
+        _add_textbox(slide, left + 0.18, 5.36, 2.56, 0.52, text=val, font_name="Bahnschrift", font_size=30, color=accent, bold=True, name=seq.tag("auto", step, "ascend", delay))
+        _add_textbox(slide, left + 0.18, 5.90, 2.56, 0.26, text=lbl, font_size=11.5, color=WHITE, bold=True, name=seq.tag("auto", step, "ascend", delay))
+        _add_textbox(slide, left + 0.18, 6.19, 2.56, 0.54, text=det, font_size=9.2, color=LIGHT_MUTED, name=seq.tag("auto", step, "ascend", delay))
 
     _add_footer(slide, 1, dark=True)
     _set_notes(
@@ -739,36 +964,61 @@ def _build_slide_1(prs: Presentation, data: dict[str, Any], fig0_path: Path) -> 
 
 
 def _build_slide_2(prs: Presentation, data: dict[str, Any]) -> None:
-    """Diapositiva 2: Hallazgos críticos, píldoras tintadas y scorecard de reconciliación."""
+    """Diapositiva 2: Grilla Bento 2x2+1 de hallazgos y bóveda oscura de reconciliación 0.0."""
     slide = prs.slides.add_slide(prs.slide_layouts[6])
-    _set_slide_bg(slide, IVORY)
+    _set_slide_bg(slide, CANVAS_WARM)
     seq = _SeqCounter()
     _add_editorial_header(
         slide,
         "01 · CALIDAD E INTEGRACIÓN",
-        "Integridad blindada: 1,32M registros integrados con 0.0 de diferencia contable",
+        [
+            ("Integridad blindada: ", "Segoe UI", 21.5, OBSIDIAN, True),
+            ("1.32M registros", "Segoe UI", 21.5, INDIGO, True),
+            (" integrados con ", "Segoe UI", 21.5, OBSIDIAN, True),
+            ("0.0", "Segoe UI", 21.5, TEAL, True),
+            (" diferencia contable", "Segoe UI", 21.5, OBSIDIAN, True),
+        ],
     )
 
+    # Cinta superior del proceso con conector continuo
+    _add_rect(slide, 1.50, 1.58, 10.30, 0.025, BORDER_GRAY, name=seq.tag("auto", 1, "fade", 20))
     flow = [
-        ("01", "Fuentes Crudas", "10 CSV · 1,320,698 filas\nLectura texto all_varchar", False),
-        ("02", "Limpieza y PKs", "Llaves normalizadas\nDeduplicación 1,051 PKs", False),
-        ("03", "Pre-agregación", "CTEs independientes\nSin deduplicar detalle_fac", False),
-        ("04", "ABT + Auxiliar", "150,000 órdenes × 84 cols\n+ 1,200 facturas sin orden", False),
-        ("05", "8 Controles OK", "DECIMAL(38,4) diff = 0.0\n0 columnas con leakage", True),
+        ("01", "Fuentes Crudas", "10 CSV · 1.32M filas en texto", False),
+        ("02", "Limpieza y PKs", "Llaves limpias · 1,051 PKs", False),
+        ("03", "Pre-agregación", "CTEs sin deduplicar detalle", False),
+        ("04", "ABT + Auxiliar", "150k órdenes + 1,200 sin OC", False),
+        ("05", "8 Controles OK", "DECIMAL(38,4) diff = 0.0", True),
     ]
     for idx, (num, title, desc, is_final) in enumerate(flow):
-        left = 0.50 + idx * 2.54
-        delay = 50 + idx * 100
+        left = 0.50 + idx * 2.5125
+        delay = 40 + idx * 90
         step = idx + 1
-        bg = SOFT_TEAL_BG if is_final else WHITE
-        brd = TEAL if is_final else BORDER_GRAY
-        _add_rect(slide, left, 1.24, 2.22, 0.96, bg, border_color=brd, border_pt=1.0 if is_final else 0.75, name=seq.tag("auto", step, "fade", delay))
+        bg = SOFT_MINT_CARD if is_final else WHITE
+        brd = SOFT_MINT_BORDER if is_final else None
+        _add_card(
+            slide,
+            left,
+            1.20,
+            2.28,
+            0.80,
+            fill_color=bg,
+            border_color=brd,
+            border_pt=0.9 if is_final else 0.6,
+            corner_in=0.12,
+            shadow=True,
+            name=seq.tag("auto", step, "fade", delay),
+        )
         badge_bg = TEAL if is_final else INDIGO
-        b_shp = _add_rect(slide, left + 0.12, 1.35, 0.40, 0.24, badge_bg, name=seq.tag("auto", step, "fade", delay))
-        tf_b = b_shp.text_frame
+        circle = slide.shapes.add_shape(MSO_SHAPE.OVAL, Inches(left + 0.12), Inches(1.32), Inches(0.28), Inches(0.28))
+        circle.fill.solid()
+        circle.fill.fore_color.rgb = badge_bg
+        circle.line.fill.background()
+        _disable_shadow(circle)
+        _tag_shape(circle, seq.tag("auto", step, "fade", delay))
+        tf_b = circle.text_frame
         tf_b.word_wrap = False
-        tf_b.margin_left = Inches(0.02)
-        tf_b.margin_right = Inches(0.02)
+        tf_b.margin_left = Inches(0.0)
+        tf_b.margin_right = Inches(0.0)
         tf_b.margin_top = Inches(0.0)
         tf_b.margin_bottom = Inches(0.0)
         tf_b.vertical_anchor = MSO_ANCHOR.MIDDLE
@@ -776,50 +1026,90 @@ def _build_slide_2(prs: Presentation, data: dict[str, Any]) -> None:
         pb.text = num
         pb.alignment = PP_ALIGN.CENTER
         pb.font.name = "Bahnschrift"
-        pb.font.size = Pt(9.5)
+        pb.font.size = Pt(9.0)
         pb.font.bold = True
         pb.font.color.rgb = WHITE
 
-        _add_textbox(slide, left + 0.58, 1.33, 1.56, 0.26, text=title, font_size=10.5, color=OBSIDIAN, bold=True, name=seq.tag("auto", step, "fade", delay))
-        _add_textbox(slide, left + 0.12, 1.65, 1.98, 0.48, text=desc, font_size=9.0, color=MUTED_SLATE, name=seq.tag("auto", step, "fade", delay))
+        _add_textbox(slide, left + 0.46, 1.32, 1.72, 0.26, text=title, font_size=10.5, color=OBSIDIAN, bold=True, name=seq.tag("auto", step, "fade", delay))
+        _add_textbox(slide, left + 0.12, 1.65, 2.04, 0.28, text=desc, font_size=8.8, color=MUTED_SLATE, name=seq.tag("auto", step, "fade", delay))
 
-        if idx < 4:
-            _add_textbox(slide, left + 2.23, 1.48, 0.30, 0.40, text="→", font_name="Bahnschrift", font_size=16, color=AMBER, bold=True, align=PP_ALIGN.CENTER, name=seq.tag("auto", step, "fade", delay))
-
-    findings = [
-        ("18,243 filas", CORAL, SOFT_CORAL_BG, "Detalle de facturas NO se deduplica", "Son líneas fraccionadas válidas: suman exactamente las 75,000 facturas (diff=0.0). Sí se deduplican 1,051 PKs exactas en 4 tablas."),
-        ("3,022 fac.", AMBER, SOFT_YELLOW_BG, "Descuadres contables reales detectados", "1,647 facturas anuladas conservan saldo neto activo y 1,375 vigentes quedaron en cero tras reverso; generan alerta directa."),
-        ("4 anomalías", INDIGO, SOFT_BLUE_BG, "Calidad de dato preservada como señal", "Espacio en ' OC00000445' (+3 cruces), fecha inválida '2026-13-05', recepción -2.0 y proveedor huérfano P9999999 (51.6% inc.)."),
-        ("3 monedas", BLUE, SOFT_BLUE_BG, "Materialidad comparable sin TRM inventada", "Cero discrepancias orden–factura; se usan ratios adimensionales y percentil de valor dentro de COP, USD y EUR."),
-        ("0% fuga", TEAL, SOFT_TEAL_BG, "Bloqueo estricto de fuga temporal", "Excluidos estado de gestión, fecha de cierre, fecha de extracción (+10 a +30 días) y carga de sistema desde SQL y pruebas."),
+    # Zona izquierda: grilla Bento 2x2 + franja de blindaje (Click 1)
+    bento_findings = [
+        ("18,243", "filas repetidas válidas", CORAL, "Detalle de facturas NO se deduplica", "Son líneas fraccionadas válidas: suman exactamente las 75,000 facturas (diff = 0.0). Sí se limpian 1,051 PKs en 4 tablas."),
+        ("3,022", "facturas con descuadre", AMBER, "Descuadres contables reales", "1,647 facturas anuladas conservan saldo neto activo y 1,375 vigentes quedaron en cero tras reverso."),
+        ("4", "anomalías preservadas", INDIGO, "Calidad de dato como señal", "Espacio en ' OC00000445' (+3 cruces), fecha inválida '2026-13-05', recepción -2.0 y P9999999 (51.6% inc.)."),
+        ("3", "monedas · 0 TRM inventada", BLUE, "Materialidad comparable por moneda", "Cero discrepancias orden–factura; ratios adimensionales y percentil de valor dentro de COP, USD y EUR."),
     ]
-    for idx, (stat, col, pill_bg, f_title, f_desc) in enumerate(findings):
-        top = 2.38 + idx * 0.90
+    for idx, (stat, unit, col, f_title, f_desc) in enumerate(bento_findings):
+        r_idx, c_idx = divmod(idx, 2)
+        left = 0.50 + c_idx * 3.91
+        top = 2.18 + r_idx * 1.90
         delay = idx * 80
         step = idx + 1
-        _add_rect(slide, 0.50, top, 7.60, 0.81, WHITE, border_color=BORDER_GRAY, border_pt=0.75, name=seq.tag("c1", step, "ascend", delay))
-        _add_rect(slide, 0.50, top, 0.08, 0.81, col, name=seq.tag("c1", step, "ascend", delay))
-        s_pill = _add_rect(slide, 0.68, top + 0.14, 1.48, 0.52, pill_bg, rounded=True, radius=0.25, name=seq.tag("c1", step, "ascend", delay))
-        tf_s = s_pill.text_frame
-        tf_s.margin_left = Inches(0.04)
-        tf_s.margin_right = Inches(0.04)
-        tf_s.vertical_anchor = MSO_ANCHOR.MIDDLE
-        ps = tf_s.paragraphs[0]
-        ps.text = stat
-        ps.alignment = PP_ALIGN.CENTER
-        ps.font.name = "Bahnschrift"
-        ps.font.size = Pt(14.5)
-        ps.font.bold = True
-        ps.font.color.rgb = col
+        _add_card(slide, left, top, 3.71, 1.76, fill_color=WHITE, corner_in=0.14, shadow=True, name=seq.tag("c1", step, "ascend", delay))
+        _add_rect(slide, left + 0.20, top + 0.16, 0.46, 0.055, col, rounded=True, radius=0.50, name=seq.tag("c1", step, "ascend", delay))
+        _add_rich_textbox(
+            slide,
+            left + 0.20,
+            top + 0.24,
+            3.32,
+            0.40,
+            runs=[
+                (stat, "Bahnschrift", 22, col, True),
+                (f"  {unit}", "Segoe UI", 9.5, MUTED_SLATE, True),
+            ],
+            name=seq.tag("c1", step, "ascend", delay),
+        )
+        _add_textbox(slide, left + 0.20, top + 0.68, 3.32, 0.26, text=f_title, font_size=10.5, color=OBSIDIAN, bold=True, name=seq.tag("c1", step, "ascend", delay))
+        _add_textbox(slide, left + 0.20, top + 0.96, 3.32, 0.68, text=f_desc, font_size=9.0, color=MUTED_SLATE, name=seq.tag("c1", step, "ascend", delay))
 
-        _add_textbox(slide, 2.28, top + 0.07, 5.68, 0.24, text=f_title, font_size=10.5, color=OBSIDIAN, bold=True, name=seq.tag("c1", step, "ascend", delay))
-        _add_textbox(slide, 2.28, top + 0.31, 5.68, 0.44, text=f_desc, font_size=9.2, color=MUTED_SLATE, name=seq.tag("c1", step, "ascend", delay))
+    # Franja inferior de bloqueo anti-leakage (Click 1 paso 5)
+    _add_card(
+        slide,
+        0.50,
+        5.98,
+        7.62,
+        0.88,
+        fill_color=SOFT_MINT_CARD,
+        border_color=SOFT_MINT_BORDER,
+        border_pt=0.9,
+        corner_in=0.14,
+        shadow=True,
+        name=seq.tag("c1", 5, "ascend", 320),
+    )
+    seal = _add_rect(slide, 0.68, 6.23, 1.62, 0.38, TEAL, rounded=True, radius=0.50, name=seq.tag("c1", 5, "ascend", 320))
+    tf_seal = seal.text_frame
+    tf_seal.vertical_anchor = MSO_ANCHOR.MIDDLE
+    ps_seal = tf_seal.paragraphs[0]
+    ps_seal.text = "0% FUGA TEMPORAL"
+    ps_seal.alignment = PP_ALIGN.CENTER
+    ps_seal.font.name = "Bahnschrift"
+    ps_seal.font.size = Pt(9.5)
+    ps_seal.font.bold = True
+    ps_seal.font.color.rgb = WHITE
 
-    # Scorecard derecho (Click 2)
-    _add_rect(slide, 8.32, 2.38, 4.51, 4.41, OBSIDIAN, name=seq.tag("c2", 1, "ascend", 0))
-    _add_rect(slide, 8.32, 2.38, 4.51, 0.07, TEAL, name=seq.tag("c2", 1, "ascend", 0))
-    _add_textbox(slide, 8.54, 2.54, 4.10, 0.34, text="Reconciliación exacta DECIMAL(38,4)", font_size=13.5, color=WHITE, bold=True, name=seq.tag("c2", 1, "ascend", 0))
-    _add_textbox(slide, 8.54, 2.86, 4.10, 0.26, text="Comparación contra fuentes crudas tras los cruces", font_size=9.5, color=LIGHT_MUTED, name=seq.tag("c2", 1, "ascend", 0))
+    _add_textbox(slide, 2.46, 6.11, 5.48, 0.24, text="Bloqueo estricto desde SQL y pruebas negativas", font_size=10.5, color=OBSIDIAN, bold=True, name=seq.tag("c1", 5, "ascend", 320))
+    _add_textbox(slide, 2.46, 6.37, 5.48, 0.36, text="Excluidos estado_gestion, fecha_cierre, fecha_extraccion (+10 a +30d) y fecha_carga_sistema.", font_size=9.0, color=MUTED_SLATE, name=seq.tag("c1", 5, "ascend", 320))
+
+    # Bóveda oscura de reconciliación derecha (Click 2)
+    _add_card(
+        slide,
+        8.32,
+        2.18,
+        4.51,
+        4.68,
+        fill_color=OBSIDIAN,
+        gradient_end=OBSIDIAN_DEEP,
+        gradient_angle=155.0,
+        corner_in=0.16,
+        shadow=True,
+        name=seq.tag("c2", 1, "ascend", 0),
+    )
+    _add_rect(slide, 8.54, 2.34, 0.56, 0.055, TEAL, rounded=True, radius=0.50, name=seq.tag("c2", 1, "ascend", 0))
+    _add_textbox(slide, 8.54, 2.40, 1.05, 0.62, text="0.0", font_name="Bahnschrift", font_size=36, color=TEAL, bold=True, name=seq.tag("c2", 1, "ascend", 0))
+    _add_textbox(slide, 9.64, 2.46, 3.00, 0.26, text="Diferencia contable exacta", font_size=12.0, color=WHITE, bold=True, name=seq.tag("c2", 1, "ascend", 0))
+    _add_textbox(slide, 9.64, 2.73, 3.00, 0.24, text="DECIMAL(38,4) · 8/8 controles aprobados", font_size=9.2, color=LIGHT_MUTED, name=seq.tag("c2", 1, "ascend", 0))
+    _add_rect(slide, 8.54, 3.08, 4.07, 0.012, HAIRLINE_DARK, name=seq.tag("c2", 1, "ascend", 0))
 
     recon_items = [
         ("Unicidad por orden", "150,000 filas"),
@@ -830,22 +1120,36 @@ def _build_slide_2(prs: Presentation, data: dict[str, Any]) -> None:
         ("Movimientos netos", "$13.67 bill. (83.8k)"),
     ]
     for idx, (r_lbl, r_val) in enumerate(recon_items):
-        ry = 3.24 + idx * 0.45
-        _add_rect(slide, 8.54, ry, 4.07, 0.38, DARK_SURFACE, border_color=DARK_BORDER, border_pt=0.6, name=seq.tag("c2", 1, "ascend", 0))
-        _add_textbox(slide, 8.64, ry + 0.07, 1.90, 0.24, text=r_lbl, font_size=9.5, color=IVORY, name=seq.tag("c2", 1, "ascend", 0))
-        _add_textbox(slide, 10.48, ry + 0.07, 1.58, 0.24, text=r_val, font_name="Bahnschrift", font_size=10, color=WHITE, bold=True, align=PP_ALIGN.RIGHT, name=seq.tag("c2", 1, "ascend", 0))
-        _add_textbox(slide, 12.10, ry + 0.07, 0.44, 0.24, text="✓ 0.0", font_name="Bahnschrift", font_size=9.5, color=TEAL, bold=True, align=PP_ALIGN.RIGHT, name=seq.tag("c2", 1, "ascend", 0))
+        ry = 3.16 + idx * 0.44
+        _add_textbox(slide, 8.54, ry + 0.06, 2.02, 0.26, text=r_lbl, font_size=9.5, color=IVORY, name=seq.tag("c2", 1, "ascend", 0))
+        _add_textbox(slide, 10.52, ry + 0.06, 1.72, 0.26, text=r_val, font_name="Bahnschrift", font_size=10.0, color=WHITE, bold=True, align=PP_ALIGN.RIGHT, name=seq.tag("c2", 1, "ascend", 0))
+        _add_textbox(slide, 12.28, ry + 0.05, 0.32, 0.26, text="✓", font_name="Bahnschrift", font_size=11.0, color=TEAL, bold=True, align=PP_ALIGN.RIGHT, name=seq.tag("c2", 1, "ascend", 0))
+        if idx < len(recon_items) - 1:
+            _add_rect(slide, 8.54, ry + 0.40, 4.07, 0.01, HAIRLINE_DARK, name=seq.tag("c2", 1, "ascend", 0))
 
-    _add_rect(slide, 8.54, 6.02, 4.07, 0.62, DARK_SURFACE, border_color=YELLOW, border_pt=0.8, name=seq.tag("c2", 1, "ascend", 0))
-    _add_textbox(
+    _add_card(
+        slide,
+        8.52,
+        5.94,
+        4.11,
+        0.74,
+        fill_color=DARK_GOLD_BG,
+        border_color=AMBER,
+        border_pt=0.8,
+        corner_in=0.10,
+        shadow=False,
+        name=seq.tag("c2", 1, "ascend", 0),
+    )
+    _add_rich_textbox(
         slide,
         8.66,
-        6.09,
+        6.04,
         3.84,
-        0.48,
-        text="1,200 facturas sin orden ($24.85 mil M COP, 56 con descuadre) aisladas en facturas_sin_orden.csv.",
-        font_size=9.2,
-        color=YELLOW,
+        0.54,
+        runs=[
+            ("1,200 facturas sin orden ", "Segoe UI", 9.2, YELLOW, True),
+            ("($24.85 mil M COP · 56 descuadres) aisladas en facturas_sin_orden.csv.", "Segoe UI", 9.0, IVORY, False),
+        ],
         name=seq.tag("c2", 1, "ascend", 0),
     )
 
@@ -860,81 +1164,152 @@ def _build_slide_2(prs: Presentation, data: dict[str, Any]) -> None:
 
 
 def _build_slide_3(prs: Presentation, data: dict[str, Any], fig1_path: Path, fig2_path: Path) -> None:
-    """Diapositiva 3: Modelo híbrido explicable y validación Out-of-Time."""
+    """Diapositiva 3: Tarjetas flotantes de validación OOT y dock visual de ecuación híbrida."""
     slide = prs.slides.add_slide(prs.slide_layouts[6])
-    _set_slide_bg(slide, IVORY)
+    _set_slide_bg(slide, CANVAS_WARM)
     seq = _SeqCounter()
     _add_editorial_header(
         slide,
         "02 · MODELADO Y VALIDACIÓN OOT",
-        "El modelo híbrido captura 100% de severidad alta en el Top 10% (vs. 9.6% del maestro)",
+        [
+            ("El modelo híbrido captura ", "Segoe UI", 21.5, OBSIDIAN, True),
+            ("100% de severidad alta", "Segoe UI", 21.5, TEAL, True),
+            (" en el Top 10% (vs. 9.6% del maestro)", "Segoe UI", 21.5, OBSIDIAN, True),
+        ],
     )
 
-    _add_rect(slide, 0.50, 1.24, 6.08, 4.08, WHITE, border_color=BORDER_GRAY, border_pt=0.75, name=seq.tag("auto", 1, "fade", 50))
-    _tag_shape(slide.shapes.add_picture(str(fig1_path), Inches(0.60), Inches(1.40), width=Inches(5.88)), seq.tag("auto", 1, "fade", 50))
+    _add_card(slide, 0.50, 1.22, 6.08, 4.06, fill_color=WHITE, corner_in=0.14, shadow=True, name=seq.tag("auto", 1, "fade", 50))
+    _tag_shape(slide.shapes.add_picture(str(fig1_path), Inches(0.60), Inches(1.38), width=Inches(5.88)), seq.tag("auto", 1, "fade", 50))
 
-    _add_rect(slide, 6.75, 1.24, 6.08, 4.08, WHITE, border_color=BORDER_GRAY, border_pt=0.75, name=seq.tag("auto", 2, "fade", 350))
-    _tag_shape(slide.shapes.add_picture(str(fig2_path), Inches(6.85), Inches(1.40), width=Inches(5.88)), seq.tag("auto", 2, "fade", 350))
+    _add_card(slide, 6.75, 1.22, 6.08, 4.06, fill_color=WHITE, corner_in=0.14, shadow=True, name=seq.tag("auto", 2, "fade", 350))
+    _tag_shape(slide.shapes.add_picture(str(fig2_path), Inches(6.85), Inches(1.38), width=Inches(5.88)), seq.tag("auto", 2, "fade", 350))
 
     ev = data["eval"]
     per_cls = ev["oot_validation"]["multinomial_per_class_oot"]
 
-    _add_rect(slide, 0.50, 5.46, 8.45, 1.46, OBSIDIAN, name=seq.tag("c1", 1, "ascend", 0))
+    # Dock oscuro unificado inferior (Click 1)
+    _add_card(
+        slide,
+        0.50,
+        5.44,
+        12.33,
+        1.48,
+        fill_color=OBSIDIAN,
+        gradient_end=OBSIDIAN_DEEP,
+        gradient_angle=155.0,
+        corner_in=0.16,
+        shadow=True,
+        name=seq.tag("c1", 1, "ascend", 0),
+    )
+
     _add_textbox(
         slide,
         0.70,
-        5.56,
-        8.05,
-        0.26,
-        text="FÓRMULA TRANSPARENTE [0 – 100]",
+        5.55,
+        6.90,
+        0.24,
+        text="FÓRMULA HÍBRIDA EXPLICABLE [0 – 100]",
         font_name="Bahnschrift",
-        font_size=9.5,
+        font_size=9.0,
         color=YELLOW,
         bold=True,
-        name=seq.tag("c1", 1, "ascend", 0),
-    )
-    _add_textbox(
-        slide,
-        0.70,
-        5.84,
-        8.05,
-        0.34,
-        text="70·P(incidencia)  +  20·P(Sobrefacturación)  +  8·P(Rec. incompleta)  +  Controles (≤15)  +  Materialidad (≤5)",
-        font_size=11.0,
-        color=WHITE,
-        bold=True,
+        letter_spacing_pt=1.0,
         name=seq.tag("c1", 1, "ascend", 0),
     )
 
-    cls_pills = [
-        (f"AUC {per_cls['SOBREFACTURACION']['roc_auc']:.3f} · Sobrefacturación", CORAL),
-        (f"AUC {per_cls['RECEPCION_INCOMPLETA']['roc_auc']:.3f} · Rec. Incompleta", TEAL),
-        (f"AUC {per_cls['REGISTRO_TARDIO']['roc_auc']:.3f} · Registro Tardío", AMBER),
+    tokens = [
+        ("70·P(inc)", "Riesgo base", INDIGO),
+        ("20·P(Sobre)", "Sev. alta", CORAL),
+        ("8·P(Rec)", "Entregas", TEAL),
+        ("Controles ≤15", "Contable/dato", AMBER),
+        ("Valor ≤5", "Percentil", BLUE),
     ]
-    for idx, (c_txt, c_col) in enumerate(cls_pills):
-        px = 0.70 + idx * 2.70
-        p_shp = _add_rect(slide, px, 6.32, 2.55, 0.40, DARK_SURFACE, border_color=c_col, border_pt=1.0, rounded=True, radius=0.35, name=seq.tag("c1", 1, "ascend", 0))
-        tf_c = p_shp.text_frame
-        tf_c.vertical_anchor = MSO_ANCHOR.MIDDLE
-        pc = tf_c.paragraphs[0]
-        pc.text = c_txt
-        pc.alignment = PP_ALIGN.CENTER
-        pc.font.name = "Bahnschrift"
-        pc.font.size = Pt(9.5)
-        pc.font.bold = True
-        pc.font.color.rgb = WHITE
+    for idx, (term, sub, accent) in enumerate(tokens):
+        tx = 0.70 + idx * 1.41
+        _add_card(
+            slide,
+            tx,
+            5.86,
+            1.21,
+            0.88,
+            fill_color=DARK_CARD,
+            border_color=HAIRLINE_DARK,
+            border_pt=0.65,
+            corner_in=0.10,
+            shadow=False,
+            name=seq.tag("c1", 1, "ascend", 0),
+        )
+        _add_rect(slide, tx + 0.14, 5.96, 0.38, 0.045, accent, rounded=True, radius=0.50, name=seq.tag("c1", 1, "ascend", 0))
+        _add_textbox(slide, tx + 0.06, 6.08, 1.09, 0.28, text=term, font_name="Bahnschrift", font_size=10.5, color=WHITE, bold=True, align=PP_ALIGN.CENTER, name=seq.tag("c1", 1, "ascend", 0))
+        _add_textbox(slide, tx + 0.06, 6.41, 1.09, 0.24, text=sub, font_size=8.3, color=LIGHT_MUTED, align=PP_ALIGN.CENTER, name=seq.tag("c1", 1, "ascend", 0))
+        if idx < len(tokens) - 1:
+            _add_textbox(slide, tx + 1.21, 6.10, 0.20, 0.34, text="+", font_name="Bahnschrift", font_size=13, color=YELLOW, bold=True, align=PP_ALIGN.CENTER, name=seq.tag("c1", 1, "ascend", 0))
 
-    _add_rect(slide, 9.10, 5.46, 3.73, 1.46, YELLOW, name=seq.tag("c1", 2, "zoom", 180))
-    _add_textbox(slide, 9.30, 5.56, 3.35, 0.42, text="6.2× más rápido", font_name="Bahnschrift", font_size=24, color=OBSIDIAN, bold=True, name=seq.tag("c1", 2, "zoom", 180))
+    _add_rect(slide, 7.75, 5.62, 0.012, 1.12, HAIRLINE_DARK, name=seq.tag("c1", 1, "ascend", 0))
+
     _add_textbox(
         slide,
-        9.30,
-        6.02,
-        3.35,
-        0.78,
-        text=f"Modelado optimizado de 31.7s a {ev['metadata']['elapsed_seconds']:.1f}s (448.7 MB RSS pico) proyectando 29/84 cols + logsumexp convexo.",
-        font_size=9.8,
-        color=OBSIDIAN,
+        7.92,
+        5.55,
+        2.44,
+        0.24,
+        text="AUC OOT POR CLASE",
+        font_name="Bahnschrift",
+        font_size=9.0,
+        color=YELLOW,
+        bold=True,
+        letter_spacing_pt=1.0,
+        name=seq.tag("c1", 1, "ascend", 0),
+    )
+
+    cls_bars = [
+        ("Sobrefacturación", float(per_cls["SOBREFACTURACION"]["roc_auc"]), CORAL),
+        ("Rec. Incompleta", float(per_cls["RECEPCION_INCOMPLETA"]["roc_auc"]), TEAL),
+        ("Registro Tardío", float(per_cls["REGISTRO_TARDIO"]["roc_auc"]), AMBER),
+    ]
+    for idx, (c_name, auc_val, c_col) in enumerate(cls_bars):
+        ry = 5.84 + idx * 0.33
+        _add_textbox(slide, 7.92, ry, 1.75, 0.20, text=c_name, font_size=8.8, color=IVORY, name=seq.tag("c1", 1, "ascend", 0))
+        _add_textbox(slide, 9.72, ry, 0.64, 0.20, text=f"{auc_val:.3f}", font_name="Bahnschrift", font_size=9.2, color=WHITE, bold=True, align=PP_ALIGN.RIGHT, name=seq.tag("c1", 1, "ascend", 0))
+        _add_rect(slide, 7.92, ry + 0.21, 2.44, 0.075, DARK_CARD, rounded=True, radius=0.50, name=seq.tag("c1", 1, "ascend", 0))
+        _add_rect(slide, 7.92, ry + 0.21, max(0.20, 2.44 * auc_val), 0.075, c_col, rounded=True, radius=0.50, name=seq.tag("c1", 1, "ascend", 0))
+
+    # Tarjeta derecha dorada oscura elegante (Click 1 paso 2)
+    _add_card(
+        slide,
+        10.54,
+        5.57,
+        2.10,
+        1.22,
+        fill_color=DARK_GOLD_BG,
+        border_color=AMBER,
+        border_pt=0.75,
+        corner_in=0.12,
+        shadow=False,
+        name=seq.tag("c1", 2, "zoom", 180),
+    )
+    _add_rect(slide, 10.70, 5.68, 0.48, 0.05, YELLOW, rounded=True, radius=0.50, name=seq.tag("c1", 2, "zoom", 180))
+    _add_rich_textbox(
+        slide,
+        10.70,
+        5.74,
+        1.80,
+        0.50,
+        runs=[
+            ("6.2× ", "Bahnschrift", 25, YELLOW, True),
+            ("más rápido", "Segoe UI", 11.5, WHITE, True),
+        ],
+        name=seq.tag("c1", 2, "zoom", 180),
+    )
+    _add_textbox(
+        slide,
+        10.70,
+        6.26,
+        1.80,
+        0.46,
+        text=f"31.7s → {ev['metadata']['elapsed_seconds']:.1f}s (449 MB)\n29/84 cols + logsumexp",
+        font_size=8.6,
+        color=IVORY,
         name=seq.tag("c1", 2, "zoom", 180),
     )
 
@@ -948,18 +1323,24 @@ def _build_slide_3(prs: Presentation, data: dict[str, Any], fig1_path: Path, fig
 
 
 def _build_slide_4(prs: Presentation, data: dict[str, Any], fig3_path: Path) -> None:
-    """Diapositiva 4: Priorización del cierre y 3 tarjetas de casos reales animadas."""
+    """Diapositiva 4: Priorización del cierre y 3 fichas dossier de auditoría."""
     slide = prs.slides.add_slide(prs.slide_layouts[6])
-    _set_slide_bg(slide, IVORY)
+    _set_slide_bg(slide, CANVAS_WARM)
     seq = _SeqCounter()
     _add_editorial_header(
         slide,
         "03 · PRIORIZACIÓN DE CIERRE",
-        "Revisando solo el 8.2% del cierre se atienden $1.02 billones COP y los 337 casos críticos",
+        [
+            ("Revisando solo el ", "Segoe UI", 21.5, OBSIDIAN, True),
+            ("8.2% del cierre", "Segoe UI", 21.5, CORAL, True),
+            (" se atienden ", "Segoe UI", 21.5, OBSIDIAN, True),
+            ("$1.02 billones COP", "Segoe UI", 21.5, INDIGO, True),
+            (" y 337 críticos", "Segoe UI", 21.5, OBSIDIAN, True),
+        ],
     )
 
-    _add_rect(slide, 0.50, 1.22, 12.33, 3.16, WHITE, border_color=BORDER_GRAY, border_pt=0.75, name=seq.tag("auto", 1, "fade", 50))
-    _tag_shape(slide.shapes.add_picture(str(fig3_path), Inches(0.62), Inches(1.26), width=Inches(12.09)), seq.tag("auto", 1, "fade", 50))
+    _add_card(slide, 0.50, 1.20, 12.33, 3.18, fill_color=WHITE, corner_in=0.14, shadow=True, name=seq.tag("auto", 1, "fade", 50))
+    _tag_shape(slide.shapes.add_picture(str(fig3_path), Inches(0.62), Inches(1.25), width=Inches(12.09)), seq.tag("auto", 1, "fade", 50))
 
     res = data["res"]
     top_crit = res.iloc[0]
@@ -983,54 +1364,55 @@ def _build_slide_4(prs: Presentation, data: dict[str, Any], fig3_path: Path) -> 
         delay = idx * 160
         step = idx + 1
 
-        _add_rect(slide, left, 4.52, 3.91, 2.40, WHITE, border_color=BORDER_GRAY, border_pt=0.75, name=seq.tag("c1", step, "ascend", delay))
-        _add_rect(slide, left, 4.52, 3.91, 0.07, accent, name=seq.tag("c1", step, "ascend", delay))
+        _add_card(slide, left, 4.52, 3.91, 2.42, fill_color=WHITE, corner_in=0.14, shadow=True, name=seq.tag("c1", step, "ascend", delay))
+        _add_rect(slide, left + 0.18, 4.62, 0.52, 0.05, accent, rounded=True, radius=0.50, name=seq.tag("c1", step, "ascend", delay))
 
-        badge = _add_rect(slide, left + 0.16, 4.68, 1.48, 0.28, accent, rounded=True, radius=0.45, name=seq.tag("c1", step, "ascend", delay))
+        badge = _add_rect(slide, left + 0.18, 4.74, 1.50, 0.27, accent, rounded=True, radius=0.50, name=seq.tag("c1", step, "ascend", delay))
         tf_b = badge.text_frame
         tf_b.vertical_anchor = MSO_ANCHOR.MIDDLE
         pb = tf_b.paragraphs[0]
         pb.text = f"{row['puntaje_prioridad']:.1f} · {row['nivel_prioridad']}"
         pb.alignment = PP_ALIGN.CENTER
         pb.font.name = "Bahnschrift"
-        pb.font.size = Pt(9.5)
+        pb.font.size = Pt(9.2)
         pb.font.bold = True
         pb.font.color.rgb = WHITE
 
         _add_textbox(
             slide,
-            left + 1.75,
-            4.70,
-            2.00,
-            0.25,
+            left + 1.80,
+            4.76,
+            1.93,
+            0.24,
             text=f"Estado: {row['estado_orden']}",
-            font_size=9.5,
+            font_size=9.2,
             color=MUTED_SLATE,
+            bold=True,
             align=PP_ALIGN.RIGHT,
             name=seq.tag("c1", step, "ascend", delay),
         )
         _add_textbox(
             slide,
-            left + 0.16,
-            5.04,
-            1.75,
+            left + 0.18,
+            5.07,
+            1.72,
             0.32,
             text=str(row["id_orden"]),
             font_name="Bahnschrift",
-            font_size=15,
+            font_size=15.5,
             color=OBSIDIAN,
             bold=True,
             name=seq.tag("c1", step, "ascend", delay),
         )
         _add_textbox(
             slide,
-            left + 1.80,
-            5.06,
-            1.95,
+            left + 1.84,
+            5.10,
+            1.89,
             0.28,
-            text=f"${row['valor_pedido_total']:,.0f} {row['moneda']}",
+            text=_format_compact_money(float(row["valor_pedido_total"]), str(row["moneda"])),
             font_name="Bahnschrift",
-            font_size=10.5,
+            font_size=11.0,
             color=INDIGO,
             bold=True,
             align=PP_ALIGN.RIGHT,
@@ -1038,26 +1420,54 @@ def _build_slide_4(prs: Presentation, data: dict[str, Any], fig3_path: Path) -> 
         )
 
         raw_exp = str(row["explicacion_para_negocio"])
-        diag = raw_exp.split(" Alertas:")[0].split(" Acción:")[0]
+        recep_pct = _extract_metric(raw_exp, r"recepción al ([0-9]+(?:\.[0-9]+)?%)")
+        fact_pct = _extract_metric(raw_exp, r"facturación al ([0-9]+(?:\.[0-9]+)?%)")
+        pct_moneda = int(round(float(row["percentil_valor_moneda"]) * 100))
         act = raw_exp.split("Acción: ")[-1].rstrip(".") if "Acción: " in raw_exp else ""
+        if act:
+            act = act[0].upper() + act[1:]
         r_lbl = reason_human.get(str(row["razon_principal"]), str(row["razon_principal"]))
 
-        _add_textbox(slide, left + 0.16, 5.40, 3.60, 0.24, text=r_lbl, font_size=10.2, color=accent, bold=True, name=seq.tag("c1", step, "ascend", delay))
-        _add_textbox(slide, left + 0.16, 5.66, 3.60, 0.56, text=diag, font_size=9.0, color=MUTED_SLATE, name=seq.tag("c1", step, "ascend", delay))
+        _add_textbox(slide, left + 0.18, 5.40, 3.55, 0.24, text=r_lbl, font_size=10.2, color=accent, bold=True, name=seq.tag("c1", step, "ascend", delay))
 
-        _add_rect(slide, left + 0.16, 6.28, 3.59, 0.52, action_bg, name=seq.tag("c1", step, "ascend", delay))
-        _add_textbox(
+        third_chip = ("Facturado", fact_pct) if fact_pct != "0.0%" else ("Materialidad", f"P{pct_moneda}")
+        mini_kpis = [
+            ("Riesgo IA", f"{float(row['prob_incidencia']) * 100.0:.1f}%"),
+            ("Recepción", recep_pct),
+            third_chip,
+        ]
+        for k_idx, (m_lbl, m_val) in enumerate(mini_kpis):
+            mx = left + 0.18 + k_idx * 1.21
+            _add_card(
+                slide,
+                mx,
+                5.70,
+                1.13,
+                0.56,
+                fill_color=CANVAS_WARM,
+                border_color=HAIRLINE_LIGHT,
+                border_pt=0.6,
+                corner_in=0.09,
+                shadow=False,
+                name=seq.tag("c1", step, "ascend", delay),
+            )
+            _add_textbox(slide, mx + 0.04, 5.74, 1.05, 0.18, text=m_lbl, font_size=8.0, color=MUTED_SLATE, align=PP_ALIGN.CENTER, name=seq.tag("c1", step, "ascend", delay))
+            _add_textbox(slide, mx + 0.04, 5.95, 1.05, 0.26, text=m_val, font_name="Bahnschrift", font_size=10.8, color=OBSIDIAN, bold=True, align=PP_ALIGN.CENTER, name=seq.tag("c1", step, "ascend", delay))
+
+        _add_card(slide, left + 0.18, 6.34, 3.55, 0.48, fill_color=action_bg, corner_in=0.09, shadow=False, name=seq.tag("c1", step, "ascend", delay))
+        tb_act = _add_textbox(
             slide,
-            left + 0.24,
-            6.34,
-            3.43,
-            0.40,
-            text=f"Acción → {act}.",
-            font_size=9.0,
+            left + 0.28,
+            6.36,
+            3.35,
+            0.44,
+            text=f"→ {act}.",
+            font_size=8.8,
             color=OBSIDIAN,
             bold=True,
             name=seq.tag("c1", step, "ascend", delay),
         )
+        tb_act.text_frame.vertical_anchor = MSO_ANCHOR.MIDDLE
 
     _add_footer(slide, 4)
     _set_notes(
@@ -1069,88 +1479,176 @@ def _build_slide_4(prs: Presentation, data: dict[str, Any], fig3_path: Path) -> 
 
 
 def _build_slide_5(prs: Presentation) -> None:
-    """Diapositiva 5: Supuestos, uso de IA y hoja de ruta mensual animada."""
+    """Diapositiva 5: Gobierno, grilla IA menta/blanca y hoja de ruta estilo terminal."""
     slide = prs.slides.add_slide(prs.slide_layouts[6])
-    _set_slide_bg(slide, IVORY)
+    _set_slide_bg(slide, CANVAS_WARM)
     seq = _SeqCounter()
     _add_editorial_header(
         slide,
         "04 · GOBIERNO, IA Y EVOLUCIÓN",
-        "Solución lista para cierre mensual en 9 segundos, auditable y con gobierno de IA",
+        [
+            ("Solución lista para cierre mensual en ", "Segoe UI", 21.5, OBSIDIAN, True),
+            ("9 segundos", "Segoe UI", 21.5, TEAL, True),
+            (", auditable y con gobierno de IA", "Segoe UI", 21.5, OBSIDIAN, True),
+        ],
     )
 
-    # Panel izquierdo superior (Auto)
-    _add_rect(slide, 0.50, 1.24, 6.02, 3.56, WHITE, border_color=BORDER_GRAY, border_pt=0.75, name=seq.tag("auto", 1, "fade", 100))
-    _add_rect(slide, 0.50, 1.24, 6.02, 0.07, INDIGO, name=seq.tag("auto", 1, "fade", 100))
-    _add_textbox(slide, 0.72, 1.40, 5.60, 0.32, text="Supuestos y 4 preguntas al dueño funcional", font_size=13.5, color=OBSIDIAN, bold=True, name=seq.tag("auto", 1, "fade", 100))
+    # Panel izquierdo blanco elevado (Auto)
+    _add_card(slide, 0.50, 1.22, 5.98, 3.58, fill_color=WHITE, corner_in=0.14, shadow=True, name=seq.tag("auto", 1, "fade", 100))
+    _add_rect(slide, 0.72, 1.36, 0.50, 0.05, INDIGO, rounded=True, radius=0.50, name=seq.tag("auto", 1, "fade", 100))
+    _add_textbox(slide, 0.72, 1.46, 5.50, 0.30, text="4 decisiones con el dueño funcional", font_size=13.5, color=OBSIDIAN, bold=True, name=seq.tag("auto", 1, "fade", 100))
 
     questions = [
-        ("1", "TRM oficial de cierre", "Se priorizó sin TRM inventada (ratios y percentiles); ¿qué tasa oficial consolida exposición en COP?"),
-        ("2", "Cuentas que no admiten recepción", "Las 4 cuentas con indicador en 0 registran recepciones en ~78% de posiciones: validar regla contable."),
-        ("3", "1,200 facturas sin orden ($24.85 mil M)", "Aisladas en reporte auxiliar (56 con descuadre): ¿corresponden a gastos sin orden o error de captura?"),
-        ("4", "Capacidad operativa de revisión", "El Top 8.2% (2,218 órdenes) captura el 100% de severidad alta; definir umbral según equipo de cierre."),
+        ("1", "TRM oficial de cierre", "Definir tasa oficial para consolidar COP (hoy ratios sin TRM inventada)."),
+        ("2", "Cuentas que no admiten recepción", "Las 4 cuentas en 0 muestran ~78% con recepciones: validar regla contable."),
+        ("3", "1,200 facturas sin orden ($24.85 mil M)", "Aisladas con 56 descuadres: confirmar gastos sin OC vs. error de captura."),
+        ("4", "Umbral operativo del equipo", "Top 8.2% (2,218 OC) captura el 100% severo; calibrar según capacidad."),
     ]
     for idx, (num, q_title, q_desc) in enumerate(questions):
-        qy = 1.84 + idx * 0.72
-        badge = _add_rect(slide, 0.72, qy + 0.04, 0.30, 0.30, YELLOW, rounded=True, radius=0.5, name=seq.tag("auto", 1, "fade", 100))
-        tf_q = badge.text_frame
+        qy = 1.90 + idx * 0.68
+        circle = slide.shapes.add_shape(MSO_SHAPE.OVAL, Inches(0.72), Inches(qy + 0.05), Inches(0.28), Inches(0.28))
+        circle.fill.solid()
+        circle.fill.fore_color.rgb = YELLOW
+        circle.line.fill.background()
+        _disable_shadow(circle)
+        _tag_shape(circle, seq.tag("auto", 1, "fade", 100))
+        tf_q = circle.text_frame
         tf_q.vertical_anchor = MSO_ANCHOR.MIDDLE
         pq = tf_q.paragraphs[0]
         pq.text = num
         pq.alignment = PP_ALIGN.CENTER
         pq.font.name = "Bahnschrift"
-        pq.font.size = Pt(10)
+        pq.font.size = Pt(9.5)
         pq.font.bold = True
         pq.font.color.rgb = OBSIDIAN
 
-        _add_textbox(slide, 1.12, qy, 5.20, 0.22, text=q_title, font_size=10.2, color=OBSIDIAN, bold=True, name=seq.tag("auto", 1, "fade", 100))
-        _add_textbox(slide, 1.12, qy + 0.22, 5.20, 0.42, text=q_desc, font_size=9.0, color=MUTED_SLATE, name=seq.tag("auto", 1, "fade", 100))
+        _add_textbox(slide, 1.12, qy, 5.15, 0.22, text=q_title, font_size=10.2, color=OBSIDIAN, bold=True, name=seq.tag("auto", 1, "fade", 100))
+        _add_textbox(slide, 1.12, qy + 0.22, 5.15, 0.32, text=q_desc, font_size=8.9, color=MUTED_SLATE, name=seq.tag("auto", 1, "fade", 100))
+        if idx < len(questions) - 1:
+            _add_rect(slide, 0.72, qy + 0.60, 5.54, 0.01, HAIRLINE_LIGHT, name=seq.tag("auto", 1, "fade", 100))
 
-    # Panel derecho superior (Click 1)
-    _add_rect(slide, 6.81, 1.24, 6.02, 3.56, WHITE, border_color=BORDER_GRAY, border_pt=0.75, name=seq.tag("c1", 1, "fade", 0))
-    _add_rect(slide, 6.81, 1.24, 6.02, 0.07, TEAL, name=seq.tag("c1", 1, "fade", 0))
-    _add_textbox(slide, 7.03, 1.40, 5.60, 0.32, text="Uso transparente de IA y validación independiente", font_size=13.5, color=OBSIDIAN, bold=True, name=seq.tag("c1", 1, "fade", 0))
+    # Panel derecho menta suave con grilla blanca 2x2 (Click 1)
+    _add_card(
+        slide,
+        6.75,
+        1.22,
+        6.08,
+        3.58,
+        fill_color=SOFT_MINT_CARD,
+        border_color=SOFT_MINT_BORDER,
+        border_pt=0.9,
+        corner_in=0.14,
+        shadow=True,
+        name=seq.tag("c1", 1, "fade", 0),
+    )
+    _add_rect(slide, 6.99, 1.36, 0.50, 0.05, TEAL, rounded=True, radius=0.50, name=seq.tag("c1", 1, "fade", 0))
+    _add_textbox(slide, 6.99, 1.46, 5.60, 0.30, text="Gobierno de IA y validación independiente", font_size=13.5, color=OBSIDIAN, bold=True, name=seq.tag("c1", 1, "fade", 0))
 
-    ai_items = [
-        ("Par de programación", "IA aceleró el diseño modular en DuckDB, SQL, SciPy y pruebas; cada bloque fue auditado línea a línea."),
-        ("Corrección de duplicados", "La IA sugirió deduplicar tablas; nuestra auditoría probó que detalle_facturas NO debe deduplicarse."),
-        ("Precisión financiera", "Se detectó deriva float64 en 10^14 y se corrigió con aritmética exacta DECIMAL(38,4) hasta diff = 0.0."),
-        ("Blindaje automatizado", "15 pruebas pytest (unitarias, negativas anti-leakage, integración 1.32M y E2E) + trazabilidad JSON."),
+    ai_cards = [
+        ("Par de código auditado", "IA aceleró módulos en DuckDB, SQL y SciPy; cada bloque fue auditado línea a línea.", INDIGO),
+        ("0 deduplicación errónea", "Nuestra auditoría probó que detalle_facturas NO debe deduplicarse (diff = 0.0).", CORAL),
+        ("Precisión DECIMAL(38,4)", "Detectada deriva float64 en 10^14 y corregida en SQL hasta diferencia exacta 0.0.", TEAL),
+        ("15 pruebas pytest", "Unitarias, negativas anti-leakage, integración 1.32M, E2E y GIFs animados.", AMBER),
     ]
-    for idx, (a_title, a_desc) in enumerate(ai_items):
-        ay = 1.84 + idx * 0.72
-        _add_rect(slide, 7.03, ay + 0.06, 0.07, 0.48, TEAL, name=seq.tag("c1", 1, "fade", 0))
-        _add_textbox(slide, 7.20, ay, 5.40, 0.22, text=a_title, font_size=10.2, color=OBSIDIAN, bold=True, name=seq.tag("c1", 1, "fade", 0))
-        _add_textbox(slide, 7.20, ay + 0.22, 5.40, 0.42, text=a_desc, font_size=9.0, color=MUTED_SLATE, name=seq.tag("c1", 1, "fade", 0))
+    for idx, (a_title, a_desc, a_col) in enumerate(ai_cards):
+        r_idx, c_idx = divmod(idx, 2)
+        mx = 6.99 + c_idx * 2.90
+        my = 1.88 + r_idx * 1.42
+        _add_card(
+            slide,
+            mx,
+            my,
+            2.70,
+            1.28,
+            fill_color=WHITE,
+            border_color=SOFT_MINT_BORDER,
+            border_pt=0.75,
+            corner_in=0.11,
+            shadow=False,
+            name=seq.tag("c1", 1, "fade", 0),
+        )
+        _add_rect(slide, mx + 0.16, my + 0.14, 0.40, 0.045, a_col, rounded=True, radius=0.50, name=seq.tag("c1", 1, "fade", 0))
+        _add_textbox(slide, mx + 0.16, my + 0.24, 2.38, 0.24, text=a_title, font_size=10.2, color=OBSIDIAN, bold=True, name=seq.tag("c1", 1, "fade", 0))
+        _add_textbox(slide, mx + 0.16, my + 0.50, 2.38, 0.66, text=a_desc, font_size=8.8, color=MUTED_SLATE, name=seq.tag("c1", 1, "fade", 0))
 
-    # Hoja de ruta oscura inferior (Click 2: barrido de línea + hitos secuenciales)
-    _add_rect(slide, 0.50, 4.98, 12.33, 1.94, OBSIDIAN, name=seq.tag("c2", 1, "wipe", 0))
-    _add_textbox(slide, 0.74, 5.10, 11.80, 0.28, text="EVOLUCIÓN A OPERACIÓN MENSUAL RECURRENTE  ·  python -m src.pipeline --skip-audit (~9.0s)", font_name="Bahnschrift", font_size=10.5, color=YELLOW, bold=True, name=seq.tag("c2", 1, "wipe", 0))
-    _add_rect(slide, 1.95, 5.75, 9.40, 0.03, YELLOW, name=seq.tag("c2", 1, "wipe", 80))
+    # Hoja de ruta oscura inferior con cápsula terminal (Click 2)
+    _add_card(
+        slide,
+        0.50,
+        4.98,
+        12.33,
+        1.96,
+        fill_color=OBSIDIAN,
+        gradient_end=OBSIDIAN_DEEP,
+        gradient_angle=155.0,
+        corner_in=0.16,
+        shadow=True,
+        name=seq.tag("c2", 1, "wipe", 0),
+    )
+    _add_textbox(
+        slide,
+        0.74,
+        5.14,
+        7.00,
+        0.26,
+        text="EVOLUCIÓN A OPERACIÓN MENSUAL RECURRENTE",
+        font_name="Bahnschrift",
+        font_size=10.0,
+        color=YELLOW,
+        bold=True,
+        letter_spacing_pt=1.0,
+        name=seq.tag("c2", 1, "wipe", 0),
+    )
+
+    term = _add_card(
+        slide,
+        8.08,
+        5.10,
+        4.52,
+        0.34,
+        fill_color=DARK_TERMINAL,
+        border_color=HAIRLINE_DARK,
+        border_pt=0.75,
+        corner_in=0.17,
+        shadow=False,
+        name=seq.tag("c2", 1, "wipe", 0),
+    )
+    tf_t = term.text_frame
+    tf_t.vertical_anchor = MSO_ANCHOR.MIDDLE
+    pt = tf_t.paragraphs[0]
+    pt.text = "$ python -m src.pipeline --skip-audit  ·  ~9.0s"
+    pt.alignment = PP_ALIGN.CENTER
+    pt.font.name = "Bahnschrift"
+    pt.font.size = Pt(9.2)
+    pt.font.bold = True
+    pt.font.color.rgb = TEAL
+
+    line_track = _add_rect(slide, 1.95, 5.79, 9.40, 0.04, YELLOW, rounded=True, radius=0.50, name=seq.tag("c2", 1, "wipe", 80))
+    _set_linear_gradient(line_track, YELLOW, TEAL, angle_deg=0.0)
 
     roadmap = [
-        ("D-5", "Alerta temprana", "Corrida preventiva (~9s) para anticipar sobrefacturación y entregas pendientes."),
-        ("D-2", "Corte de cierre", "Contratos de esquema, TRM oficial y reporte de facturas sin orden."),
-        ("Cierre", "Feedback humano", "Registro de hallazgos reales en Crítica/Alta como nuevas etiquetas."),
-        ("Mensual", "Monitoreo PSI", "Vigilancia de drift en ratios y reentrenamiento continuo del modelo."),
+        ("D-5", "Alerta temprana", "Corrida preventiva (~9s) para anticipar sobrefacturación y entregas faltantes.", YELLOW, OBSIDIAN),
+        ("D-2", "Corte de cierre", "Contratos de esquema, TRM oficial y reporte de facturas sin orden.", AMBER, WHITE),
+        ("Cierre", "Feedback humano", "Registro de hallazgos reales en Crítica/Alta como nuevas etiquetas.", TEAL, WHITE),
+        ("Mensual", "Monitoreo PSI", "Vigilancia de drift en ratios y reentrenamiento continuo del modelo.", WHITE, INDIGO),
     ]
-    for idx, (tag, r_title, r_desc) in enumerate(roadmap):
+    for idx, (tag, r_title, r_desc, p_bg, p_fg) in enumerate(roadmap):
         cx = 0.74 + idx * 3.04
         delay = 140 + idx * 100
         step = idx + 2
-        pill = _add_rect(slide, cx + 0.90, 5.56, 0.95, 0.34, YELLOW, rounded=True, radius=0.45, name=seq.tag("c2", step, "ascend", delay))
+        pill = _add_rect(slide, cx + 0.85, 5.62, 1.05, 0.34, p_bg, rounded=True, radius=0.50, name=seq.tag("c2", step, "ascend", delay))
         tf_r = pill.text_frame
         tf_r.vertical_anchor = MSO_ANCHOR.MIDDLE
         pr = tf_r.paragraphs[0]
         pr.text = tag
         pr.alignment = PP_ALIGN.CENTER
         pr.font.name = "Bahnschrift"
-        pr.font.size = Pt(10)
+        pr.font.size = Pt(10.0)
         pr.font.bold = True
-        pr.font.color.rgb = OBSIDIAN
+        pr.font.color.rgb = p_fg
 
-        _add_textbox(slide, cx, 5.98, 2.75, 0.24, text=r_title, font_size=10.8, color=WHITE, bold=True, align=PP_ALIGN.CENTER, name=seq.tag("c2", step, "ascend", delay))
-        _add_textbox(slide, cx, 6.24, 2.75, 0.58, text=r_desc, font_size=8.8, color=LIGHT_MUTED, align=PP_ALIGN.CENTER, name=seq.tag("c2", step, "ascend", delay))
+        _add_textbox(slide, cx, 6.03, 2.75, 0.24, text=r_title, font_size=10.8, color=WHITE, bold=True, align=PP_ALIGN.CENTER, name=seq.tag("c2", step, "ascend", delay))
+        _add_textbox(slide, cx, 6.29, 2.75, 0.56, text=r_desc, font_size=8.8, color=LIGHT_MUTED, align=PP_ALIGN.CENTER, name=seq.tag("c2", step, "ascend", delay))
 
     _add_footer(slide, 5)
     _set_notes(
