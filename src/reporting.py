@@ -686,7 +686,7 @@ def _generate_fig1_architecture_sankey(data: dict[str, Any], figures_dir: Path) 
     checks_summary = [
         ("Grano único OC", "150.000 = 150.000"),
         ("Valor pedido*", "$79,38 bill. (0,0)"),
-        ("Ped. / recibida", "9,78M / 7,64M (0,0)"),
+        ("Ped. / recibida", "9,78 M / 7,64 M (0,0)"),
         ("Facturación*", "$14,30 bill. (0,0)"),
         ("Movimientos*", "$13,67 bill. (0,0)"),
         ("Esquema antifuga", "0 col. prohibidas"),
@@ -785,7 +785,7 @@ def _render_fig2_frame(data: dict[str, Any], progress: float, dpi: int) -> Image
     rocs = [mc[k]["roc_auc"] for k, _, _ in model_rows]
     colors = [c for _, _, c in model_rows]
 
-    ax1.set_xlim(0, 162)
+    ax1.set_xlim(0, 166)
     ax1.set_ylim(-0.65, len(model_rows) - 0.12)
     for spine in ("top", "right", "bottom"):
         ax1.spines[spine].set_visible(False)
@@ -829,7 +829,7 @@ def _render_fig2_frame(data: dict[str, Any], progress: float, dpi: int) -> Image
             fontweight="bold" if idx == 4 else "normal",
         )
         ax1.text(
-            160.5,
+            164.0,
             idx,
             f"{_fmt_dec(roc_val, 3)}",
             va="center",
@@ -843,11 +843,20 @@ def _render_fig2_frame(data: dict[str, Any], progress: float, dpi: int) -> Image
     ax1.scatter([65.5], [4.73], s=40, marker="D", color=HEX_YELLOW, edgecolors="none", clip_on=False, zorder=6)
     ax1.text(68.5, 4.66, "Precisión @10 %", color=HEX_YELLOW, fontsize=8.5, fontweight="bold")
 
-    ax1.text(120.0, 4.66, "CAPTURA", ha="right", color="#94A3B8", fontsize=8.2, fontweight="bold")
-    ax1.text(140.5, 4.66, "P@10 %", ha="right", color="#94A3B8", fontsize=8.2, fontweight="bold")
-    ax1.text(160.5, 4.66, "ROC", ha="right", color="#94A3B8", fontsize=8.2, fontweight="bold")
+    ax1.text(120.0, 4.66, "CAPTURA", ha="right", color="#94A3B8", fontsize=8.1, fontweight="bold")
+    ax1.text(140.5, 4.66, "P@10 %", ha="right", color="#94A3B8", fontsize=8.1, fontweight="bold")
+    ax1.text(164.0, 4.66, "ROC BIN.", ha="right", color="#94A3B8", fontsize=8.1, fontweight="bold")
 
-    # Puente animado de salto 9,6 % -> 100,0 % (10,4x)
+    fig.text(
+        0.97,
+        0.454,
+        "ROC BIN.: ROC-AUC binario global OOT (cualquier incidencia vs. sin incidencia)",
+        ha="right",
+        color="#94A3B8",
+        fontsize=7.3,
+    )
+
+    # Puente animado de salto 9,55 % -> 100,0 % (10,5x exacto)
     if ease > 0.35:
         alpha_br = min(1.0, (ease - 0.35) / 0.55)
         ax1.annotate(
@@ -866,7 +875,7 @@ def _render_fig2_frame(data: dict[str, Any], progress: float, dpi: int) -> Image
         ax1.text(
             61.0,
             1.42,
-            "10,4× captura severa",
+            "10,5× captura severa",
             color=HEX_YELLOW,
             fontsize=8.6,
             fontweight="bold",
@@ -933,17 +942,17 @@ def _render_fig2_frame(data: dict[str, Any], progress: float, dpi: int) -> Image
         ax2_r.text(
             9.52,
             408 * bar_progress + 14,
-            "398 / 398\n(100 % sobrefac.)",
+            "398 / 398 sobrefac.\n(148 ALTA + 250 MEDIA)",
             ha="right",
             va="bottom",
             color="#FCA5A5",
-            fontsize=8.1,
+            fontsize=7.8,
             fontweight="bold",
             alpha=min(1.0, bar_progress * 1.4),
             zorder=6,
         )
 
-    ax2.text(0.55, 48.2, "CALIBRACIÓN OOT (D1–D10, n = 2.737/decil)", color="#F8FAFC", fontsize=8.8, fontweight="bold")
+    ax2.text(0.55, 48.2, "CALIBRACIÓN OOT (D1–D10, n ≈ 2.737/decil)", color="#F8FAFC", fontsize=8.8, fontweight="bold")
     ax2.plot([6.25, 6.65], [49.0, 49.0], color=HEX_SKY, lw=2.2, clip_on=False)
     ax2.text(6.78, 48.2, "Real", color="#CBD5E1", fontsize=8.3)
     ax2.plot([7.75, 8.15], [49.0, 49.0], color=HEX_YELLOW, lw=1.9, linestyle="--", clip_on=False)
@@ -1479,10 +1488,11 @@ def _build_slide_1(prs: Presentation, data: dict[str, Any], fig0_path: Path) -> 
 
     _set_notes(
         slide,
+        "[Tiempo: 0:45 | 0:00–0:45]\n"
         "Operación Centinela convierte 1,32 millones de registros de compras, recepciones, facturas y movimientos contables "
         "en una lista priorizada antes del cierre mensual. Es clave distinguir dos universos temporales: en validación fuera de tiempo "
-        "(agosto–septiembre, n = 27.368 órdenes), el modelo captura el 100 % de los casos clasificados con severidad ALTA evaluando el Top 10 % "
-        "(y concentra 398 de 398 sobrefacturaciones en el decil superior). En la cohorte operativa de cierre (octubre–noviembre, n = 27.184 órdenes), "
+        "(agosto–septiembre, n = 27.368 órdenes), el modelo captura 220/220 casos de severidad ALTA en el Top 10 % "
+        "(y concentra 398 de 398 sobrefacturaciones en el Decil 10). En la cohorte operativa de cierre (octubre–noviembre, n = 27.184 órdenes), "
         "las reglas y el puntaje concentran la revisión en 2.218 órdenes críticas y altas, equivalentes al 8,2 % del cierre.",
     )
 
@@ -1516,7 +1526,7 @@ def _build_slide_2(prs: Presentation, data: dict[str, Any], fig1_path: Path) -> 
     findings = [
         ("18.243 líneas NO dedup.", "En detalle_facturas son fraccionamientos válidos; borrarlas rompe la suma de 75.000 facturas.", RGB_SKY),
         (f"{_fmt_int(data['descuadre_count'])} descuadres", "1.647 anuladas con saldo neto > 0 y 1.375 pagadas/registradas reversadas a cero.", RGB_RED),
-        ("4 anomalías saneadas", "Espacio en ' OC00000445', fecha '2026-13-05', recepción -2,0 y proveedor 'P9999999'.", RGB_YELLOW),
+        ("4 anomalías preservadas como alertas", "Espacio en ' OC00000445', fecha '2026-13-05', recepción -2,0 y proveedor 'P9999999' marcados como señales.", RGB_YELLOW),
         ("3 monedas sin TRM", "COP, USD y EUR comparadas vía percentil intramonedario sin asumir TRM ficticia.", RGB_EMERALD),
     ]
     col_w = 2.86
@@ -1527,15 +1537,16 @@ def _build_slide_2(prs: Presentation, data: dict[str, Any], fig1_path: Path) -> 
             _add_rect(slide, fx - 0.11, 5.98, 0.014, 1.24, RGB_RULE)
         _add_rect(slide, fx, 5.98, 0.42, 0.045, acc_col, name=f"anim|c2|{idx + 1}|wipe|{idx * 60}|{5 + idx}")
         tf_f = _add_textbox(slide, fx, 6.08, col_w, 1.16, name=f"anim|c2|{idx + 5}|ascend|{idx * 70}|{9 + idx}")
-        _add_para(tf_f, title_f, size=11.0, color=RGB_WHITE, bold=True, space_after=3, first=True)
-        _add_para(tf_f, body_f, size=9.1, color=RGB_LIGHT, line_spacing=1.20)
+        _add_para(tf_f, title_f, size=10.3 if idx == 2 else 11.0, color=RGB_WHITE, bold=True, space_after=3, first=True)
+        _add_para(tf_f, body_f, size=9.0 if idx == 2 else 9.1, color=RGB_LIGHT, line_spacing=1.18)
 
     _set_notes(
         slide,
+        "[Tiempo: 1:00 | 0:45–1:45]\n"
         "Ningún modelo es fiable sobre tablas mal conciliadas. El flujo muestra cómo integramos 1.320.698 registros de 10 fuentes en DuckDB "
         "en 3,9 segundos: depuramos 1.051 duplicados exactos de llave primaria sin eliminar las 18.243 líneas idénticas de detalle_facturas porque reconcilian "
-        "las 75.000 facturas. Aislamos 1.200 facturas sin orden ($24,85 mil millones COP y 56 descuadres) fuera del ABT "
-        "y aprobamos los 8 controles contables con diferencia 0,0 y cero fuga temporal.",
+        "las 75.000 facturas. Preservamos deliberadamente 4 anomalías como alertas de calidad (' OC00000445', fecha '2026-13-05', recepción -2,0 y proveedor 'P9999999'), "
+        "aislamos 1.200 facturas sin orden ($24,85 mil millones COP y 56 descuadres) fuera del ABT y aprobamos 8/8 controles contables con diferencia 0,0 y cero fuga temporal.",
     )
 
 
@@ -1563,29 +1574,29 @@ def _build_slide_3(prs: Presentation, data: dict[str, Any], fig2_path: Path) -> 
     rx = 8.84
     rw = 3.87
 
-    # 1. Héroe 10,4x con diferenciación explícita de métricas
-    tf_hero = _add_textbox(slide, rx, 1.34, rw, 1.56, name="anim|c1|2|ascend|90|3")
-    _add_para(tf_hero, "10,4×", size=40, color=RGB_EMERALD, bold=True, font=FONT_DISPLAY, line_spacing=0.92, space_after=2, first=True)
-    _add_para(tf_hero, "captura severidad alta: 9,6 % → 100,0 % (@10 % OOT)", size=10.4, color=RGB_WHITE, bold=True, space_after=4)
+    # 1. Héroe 10,5x con diferenciación explícita de universos y métricas
+    tf_hero = _add_textbox(slide, rx, 1.32, rw, 1.72, name="anim|c1|2|ascend|90|3")
+    _add_para(tf_hero, "10,5×", size=39, color=RGB_EMERALD, bold=True, font=FONT_DISPLAY, line_spacing=0.92, space_after=2, first=True)
+    _add_para(tf_hero, "captura severidad ALTA: 9,6 % → 100,0 % (@10 % OOT)", size=10.0, color=RGB_WHITE, bold=True, space_after=3)
     _add_para(
         tf_hero,
-        "Precisión @10 % = 39,8 % (2,25× azar 17,7 %; @5 % = 47,3 %). Capturar 100 % de severidad alta no equivale a 100 % de precisión.",
-        size=9.0,
+        "220/220 con severidad ALTA (149 incidencias + 71 alertas fuente); distinto a 398/398 sobrefacturaciones en D10 (148 ALTA + 250 MEDIA). Precisión @10 % = 39,8 % (2,25× azar).",
+        size=8.4,
         color=RGB_LIGHT,
-        line_spacing=1.20,
+        line_spacing=1.16,
     )
 
-    _add_rect(slide, rx, 2.98, rw, 0.012, RGB_RULE)
+    _add_rect(slide, rx, 3.08, rw, 0.012, RGB_RULE)
 
-    # 2. AUC por clase con número grande alineado a la derecha
+    # 2. ROC-AUC One-vs-Rest por clase con número grande alineado a la derecha
     mc = data["model"]["oot_validation"]["multinomial_per_class_oot"]
-    tf_auc_t = _add_textbox(slide, rx, 3.06, rw, 0.28, name="anim|c2|1|fade|0|4")
-    _add_para(tf_auc_t, "CAPACIDAD POR TIPO DE RIESGO (AUC OOT)", size=9.2, color=RGB_YELLOW, bold=True, first=True)
+    tf_auc_t = _add_textbox(slide, rx, 3.15, rw, 0.26, name="anim|c2|1|fade|0|4")
+    _add_para(tf_auc_t, "ROC-AUC ONE-VS-REST POR CLASE (OOT)", size=9.1, color=RGB_YELLOW, bold=True, first=True)
 
     auc_rows = [
-        ("SOBREFACTURACIÓN", mc["SOBREFACTURACION"]["roc_auc"], "398/398 en Decil 10", RGB_RED, 3.40),
-        ("RECEPCIÓN INCOMPLETA", mc["RECEPCION_INCOMPLETA"]["roc_auc"], "señal estructural", RGB_YELLOW, 3.92),
-        ("REGISTRO TARDÍO", mc["REGISTRO_TARDIO"]["roc_auc"], "patrón estocástico", RGB_SKY, 4.44),
+        ("SOBREFACTURACIÓN", mc["SOBREFACTURACION"]["roc_auc"], "398/398 en Decil 10", RGB_RED, 3.46),
+        ("RECEPCIÓN INCOMPLETA", mc["RECEPCION_INCOMPLETA"]["roc_auc"], "señal estructural", RGB_YELLOW, 3.96),
+        ("REGISTRO TARDÍO", mc["REGISTRO_TARDIO"]["roc_auc"], "patrón estocástico", RGB_SKY, 4.46),
     ]
     for idx, (cls_lbl, auc_v, cls_note, bar_c, row_y) in enumerate(auc_rows):
         tf_l = _add_textbox(slide, rx, row_y, 3.08, 0.28, name=f"anim|c2|{idx + 2}|fade|{idx * 50}|{5 + idx}")
@@ -1649,10 +1660,13 @@ def _build_slide_3(prs: Presentation, data: dict[str, Any], fig2_path: Path) -> 
 
     _set_notes(
         slide,
-        "Evaluado en meses futuros reales (agosto–septiembre, n = 27.368 órdenes), el riesgo maestro actual equivale al azar (ROC 0,498; "
-        "solo 9,6 % de las órdenes con severidad ALTA en el Top 10 %). Nuestro modelo híbrido logra 100 % de captura de severidad ALTA en ese Top 10 % "
-        "(salto de 10,4x), con Precisión @10 % de 39,8 % y 100 % de la sobrefacturación concentrada en el Decil 10 (398 de 398). "
-        "Separamos la probabilidad calibrada P(incidencia) del puntaje operativo [0–100] y optimizamos el modelado 6,2x a 5,1 segundos.",
+        "[Tiempo: 1:10 | 1:45–2:55]\n"
+        "Evaluado en meses futuros reales (agosto–septiembre, n = 27.368 órdenes), la columna ROC BIN. reporta el ROC-AUC binario global "
+        "OOT (cualquier incidencia vs. sin incidencia): 0,498 en el riesgo maestro frente a 0,666 en el Híbrido Centinela y 0,670 en la logística binaria. "
+        "En contraste, los AUC del panel derecho (0,994 en sobrefacturación, 0,916 en recepción incompleta y 0,692 en registro tardío) son ROC-AUC One-vs-Rest "
+        "por clase sobre las probabilidades multinomiales. Además diferenciamos con rigor dos universos: el salto de 10,5x (9,6 % a 100,0 %) captura las 220 filas "
+        "con severidad ALTA en OOT (149 incidencias positivas más 71 alertas de fuente), distinto de los 398/398 casos de sobrefacturación en Decil 10 "
+        "(148 de severidad ALTA y 250 MEDIA), con Precisión @10 % de 39,8 % (2,25x sobre azar). Separamos Puntaje [0–100] de P(incidencia) y optimizamos el modelado 6,2x a 5,1 s.",
     )
 
 
@@ -1712,10 +1726,13 @@ def _build_slide_4(prs: Presentation, data: dict[str, Any], fig3_path: Path) -> 
     c2 = data["cases"].get("OC00047048", {})
     c3 = data["cases"].get("OC00000334", {})
 
+    def _fmt_badge(nivel: str) -> str:
+        return "CRÍTICA" if nivel == "CRITICA" else nivel
+
     dossiers = [
         {
             "id": "OC00021826",
-            "tag": f"{c1.get('nivel_prioridad', 'CRITICA')}  ·  {c1.get('estado_orden', 'ABIERTA')}",
+            "tag": f"{_fmt_badge(c1.get('nivel_prioridad', 'CRITICA'))}  ·  {c1.get('estado_orden', 'ABIERTA')}",
             "score": _fmt_dec(float(c1.get("puntaje_prioridad", 100.0)), 1),
             "prob": _fmt_pct(float(c1.get("prob_incidencia", 0.9937)), 1),
             "stripe": RGB_RED,
@@ -1728,7 +1745,7 @@ def _build_slide_4(prs: Presentation, data: dict[str, Any], fig3_path: Path) -> 
         },
         {
             "id": "OC00047048",
-            "tag": f"{c2.get('nivel_prioridad', 'CRITICA')}  ·  {c2.get('estado_orden', 'ABIERTA')}",
+            "tag": f"{_fmt_badge(c2.get('nivel_prioridad', 'CRITICA'))}  ·  {c2.get('estado_orden', 'ABIERTA')}",
             "score": _fmt_dec(float(c2.get("puntaje_prioridad", 48.43)), 2),
             "prob": _fmt_pct(float(c2.get("prob_incidencia", 0.4307)), 1),
             "stripe": RGB_RED,
@@ -1741,12 +1758,12 @@ def _build_slide_4(prs: Presentation, data: dict[str, Any], fig3_path: Path) -> 
         },
         {
             "id": "OC00000334",
-            "tag": f"{c3.get('nivel_prioridad', 'MEDIA')}  ·  {c3.get('estado_orden', 'CERRADA')} · CALIDAD DATO",
+            "tag": f"{_fmt_badge(c3.get('nivel_prioridad', 'MEDIA'))}  ·  {c3.get('estado_orden', 'CERRADA')} · CALIDAD DATO",
             "score": _fmt_dec(float(c3.get("puntaje_prioridad", 22.48)), 2),
             "prob": _fmt_pct(float(c3.get("prob_incidencia", 0.1103)), 1),
             "stripe": RGB_YELLOW,
             "tag_col": RGB_YELLOW,
-            "evidence": "COP $1.727,7 M (P95)  ·  Recepción 100 % · Factura 0 %  ·  fecha_orden '2026-13-05'",
+            "evidence": "COP $1.727,7 M (P95)  ·  Recepción 100,0 % · Facturación 0,0 %  ·  fecha_orden '2026-13-05'",
             "cause": "Anomalía estructural capturada por regla híbrida pese a baja probabilidad IA",
             "action": "Acción → Corregir fecha inválida en ERP (demuestra por qué el híbrido supera al ML puro).",
             "action_col": RGB_SKY,
@@ -1793,8 +1810,9 @@ def _build_slide_4(prs: Presentation, data: dict[str, Any], fig3_path: Path) -> 
 
     _set_notes(
         slide,
+        "[Tiempo: 1:10 | 2:55–4:05]\n"
         "Esta lámina responde qué hace el equipo el lunes antes del cierre. De 27.184 órdenes vigentes, la matriz de 1.000 puntos muestra cómo "
-        "apenas el 8,2 % (2.218 órdenes: 337 Críticas y 1.881 Altas) concentra la prioridad alta/crítica pre-cierre. "
+        "apenas el 8,2 % (2.218 órdenes: 337 Críticas y 1.881 Altas) concentra la prioridad alta y crítica pre-cierre. "
         "Expresamos la exposición por moneda ($1,02 billones en COP, 21,2 M USD y 4,8 M EUR) sin inventar una tasa de cambio. "
         "Y los tres expedientes reales distinguen explícitamente Puntaje operativo [0–100] de Probabilidad IA: OC00021826 (puntaje 100,0 vs. 99,4 %), "
         "OC00047048 (48,43 vs. 43,1 %) y OC00000334 ($1,73 mil M, puntaje 22,48 vs. 11,0 % por fecha inválida '2026-13-05').",
@@ -1857,7 +1875,7 @@ def _build_slide_5(prs: Presentation, data: dict[str, Any], fig4_path: Path) -> 
             [
                 "1. Fijar cupo operativo en producción (8,2 % actual vs. capacidad semanal del equipo).",
                 "2. Definir SLA para 337 órdenes críticas y dueño de 1.200 facturas sin OC.",
-                "3. Aprobar TRM corporativa oficial para consolidador multi-moneda.",
+                "3. Aprobar TRM corporativa oficial para consolidación multidivisa.",
                 "4. Asignar responsable de capturar etiquetas reales en el ERP.",
             ],
         ),
@@ -1903,10 +1921,11 @@ def _build_slide_5(prs: Presentation, data: dict[str, Any], fig4_path: Path) -> 
 
     _set_notes(
         slide,
+        "[Tiempo: 0:55 | 4:05–5:00  |  Exposición total: 5:00 min]\n"
         "Para cerrar, Operación Centinela es hoy una solución propuesta lista para piloto controlado, aún no productiva. Su rutina mensual "
         "de cierre —D-5 ejecución recurrente en ≈9,0 segundos (ETL 3,9 s + modelo 5,1 s con --skip-audit; 25,3 s con auditoría completa), "
         "D-2 revisión priorizada, bloqueo contable 0,0 en cierre, captura de feedback real y monitoreo de drift— evita la degradación del modelo. "
-        "Dejamos claras las limitaciones actuales (registro tardío con AUC 0,692 y falta de TRM entre monedas) y cuatro decisiones pendientes con el negocio.",
+        "Dejamos claras las limitaciones actuales (registro tardío con ROC-AUC One-vs-Rest 0,692 y falta de TRM entre monedas) y cuatro decisiones pendientes con el negocio.",
     )
 
 
